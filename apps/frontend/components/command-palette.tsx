@@ -121,6 +121,7 @@ export function CommandPalette({ isAdmin = false }: { isAdmin?: boolean }) {
       { key: "nav:/preferences", title: "Preferences", subtitle: "Open page", href: "/preferences" },
       { key: "nav:/notifications", title: "Notifications", subtitle: "Open page", href: "/notifications" },
       { key: "nav:/metrics", title: "Metrics", subtitle: "Open page", href: "/metrics" },
+      { key: "nav:/development", title: "Development environment", subtitle: "Open page", href: "/development" },
     ];
     for (const mode of ["Autonomous", "AI-Man", "Manual"] as ExecutionMode[]) {
       items.push({

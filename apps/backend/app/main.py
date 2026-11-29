@@ -104,6 +104,7 @@ async def sentinel_cron(authorization: str | None = Header(default=None)):
 
 # Import Routers
 from app.routers.agents import router as agents_router  # noqa: E402
+from app.api.v1.development.route import router as development_router  # noqa: E402
 from app.api.v1.logs.route import router as logs_router  # noqa: E402
 from app.api.v1.projects.route import router as projects_router  # noqa: E402
 from app.api.v1.ai.route import router as ai_router  # noqa: E402
@@ -118,6 +119,11 @@ from app.api.v1.repositories.route import router as repositories_router  # noqa:
 from app.api.v1.secrets.route import router as secrets_router  # noqa: E402
 
 app.include_router(agents_router)
+app.include_router(
+    development_router,
+    prefix='/api/v1/development',
+    tags=['development'],
+)
 app.include_router(
     logs_router,
     prefix='/api/v1/logs',

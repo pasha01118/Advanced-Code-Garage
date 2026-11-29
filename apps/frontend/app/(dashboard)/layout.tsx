@@ -16,6 +16,7 @@ import {
   ScrollText,
   Server,
   KeyRound,
+  Code2,
 } from "lucide-react";
 import { CommandPalette } from "@/components/command-palette";
 import { NotificationCenter } from "@/components/notifications-center";
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { href: "/metrics", label: "Metrics", icon: Activity },
   { href: "/backend", label: "Backend", icon: Server },
   { href: "/repositories", label: "Repositories", icon: FolderGit2 },
+  { href: "/development", label: "Development", icon: Code2 },
   { href: "/secrets", label: "Secrets", icon: KeyRound },
   { href: "/preferences", label: "Preferences", icon: Settings2 },
   { href: "/audit", label: "Audit Log", icon: ScrollText, admin: true },

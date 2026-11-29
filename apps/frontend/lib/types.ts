@@ -109,6 +109,17 @@ export type RepoRoleOut = components["schemas"]["RepoRoleOut"];
 export type RepoRoleListOut = components["schemas"]["RepoRoleListOut"];
 export type RepoPermissionRequest = components["schemas"]["RepoPermissionRequest"];
 
+// In-app development environment
+export type DevAgent = components["schemas"]["AgentOut"];
+export type DevAgentList = components["schemas"]["AgentListOut"];
+export type DevSession = components["schemas"]["DevelopmentSessionOut"];
+export type DevSessionList = components["schemas"]["SessionListOut"];
+export type DevSessionCreate = components["schemas"]["SessionCreateRequest"];
+export type DevMessage = components["schemas"]["MessageOut"];
+export type DevMessageList = components["schemas"]["MessageListOut"];
+export type DevMessageCreate = components["schemas"]["MessageCreateRequest"];
+export type DevMessageKind = NonNullable<DevMessageCreate["kind"]>;
+
 // Agent log frames are hand-written in the backend; the contract does not
 // expose a schema for them.
 export interface LogEntry {

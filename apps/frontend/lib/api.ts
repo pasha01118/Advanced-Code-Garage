@@ -71,6 +71,12 @@ import type {
   RepoAuditListOut,
   RepoRoleListOut,
   RepoPermissionRequest,
+  DevAgentList,
+  DevSession,
+  DevSessionList,
+  DevSessionCreate,
+  DevMessageList,
+  DevMessageCreate,
 } from "./types";
 import { supabase } from "./supabaseClient";
 
@@ -634,5 +640,65 @@ export function revokeRepoPermission(repositoryId: string, userId: string): Prom
   return requestAuthed(
     `${repoPath(repositoryId)}/permissions/${encodeURIComponent(userId)}`,
     { method: "DELETE" }
+  );
+}
+
+// -- In-app development environment ------------------------------------------
+
+const DEV_BASE = "/v1/development";
+
+export function listDevAgents(): Promise<DevAgentList> {
+  return requestAuthed(`${DEV_BASE}/agents`);
+}
+
+export function listDevSessions(): Promise<DevSessionList> {
+  return requestAuthed(`${DEV_BASE}/sessions`);
+}
+
+export function createDevSession(payload: DevSessionCreate): Promise<DevSession> {
+  return requestAuthed(`${DEV_BASE}/sessions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function setDevAgent(
+  sessionId: string,
+  payload: { agent: string; join: boolean }
+): Promise<DevSession> {
+  return requestAuthed(
+    `${DEV_BASE}/sessions/${encodeURIComponent(sessionId)}/agents`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function listDevMessages(sessionId: string): Promise<DevMessageList> {
+  return requestAuthed(
+    `${DEV_BASE}/sessions/${encodeURIComponent(sessionId)}/messages`
+  );
+}
+
+export function sendDevMessage(
+  sessionId: string,
+  payload: DevMessageCreate
+): Promise<DevMessageList> {
+  return requestAuthed(
+    `${DEV_BASE}/sessions/${encodeURIComponent(sessionId)}/messages`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function getDevStreamUrl(sessionId: string): string {
+  return streamUrl(
+    `${DEV_BASE}/sessions/${encodeURIComponent(sessionId)}/stream`
   );
 }
