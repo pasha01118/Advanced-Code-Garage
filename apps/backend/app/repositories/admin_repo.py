@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timezone
 
+from app.core.storage_diagnostics import storage_failure_reason
 from app.repositories.base import SupabaseRepository
 
 logger = logging.getLogger(__name__)
@@ -81,9 +82,9 @@ class AdminRepository(SupabaseRepository):
     def _log_degraded(self, operation: str, exc: Exception) -> None:
         self._degraded_operations.add(operation)
         logger.warning(
-            "Admin repository %s degraded (%s)",
+            "Admin repository %s degraded (root_cause=%s)",
             operation,
-            _error_code(exc) or type(exc).__name__,
+            storage_failure_reason(exc),
         )
 
     # -- app state -----------------------------------------------------------

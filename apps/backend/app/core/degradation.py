@@ -6,6 +6,8 @@ from typing import TypeVar
 
 from fastapi import HTTPException
 
+from app.core.storage_diagnostics import storage_failure_reason
+
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
 
@@ -22,5 +24,9 @@ async def safe_read(awaitable: Awaitable[T], fallback: T, *, operation: str) -> 
     except HTTPException:
         raise
     except Exception as exc:
-        logger.warning("Read operation %s degraded (%s)", operation, type(exc).__name__)
+        logger.warning(
+            "Read operation %s degraded (root_cause=%s)",
+            operation,
+            storage_failure_reason(exc),
+        )
         return fallback, True
