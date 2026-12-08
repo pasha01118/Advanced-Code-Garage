@@ -174,12 +174,27 @@ class GitHubAppService:
         added = 0
         updated = 0
         for repo in repositories:
-            if not isinstance(repo, dict) or not repo.get("id"):
+            if not isinstance(repo, dict):
+                raise HTTPException(
+                    status_code=502, detail="GitHub returned an invalid repository entry"
+                )
+            raw_repository_id = repo.get("id")
+            if isinstance(raw_repository_id, bool) or not isinstance(raw_repository_id, (int, str)):
+                raise HTTPException(
+                    status_code=502, detail="GitHub returned an invalid repository entry"
+                )
+            try:
+                external_id = int(raw_repository_id)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise HTTPException(
+                    status_code=502, detail="GitHub returned an invalid repository entry"
+                ) from exc
+            if external_id <= 0:
                 raise HTTPException(
                     status_code=502, detail="GitHub returned an invalid repository entry"
                 )
             existing = await self.repo.get_repository_by_external_id(
-                installation_id, int(repo["id"])
+                installation_id, external_id
             )
             row = await self.repo.upsert_repository(installation_id, repo)
             if actor:

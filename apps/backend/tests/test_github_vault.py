@@ -3,6 +3,9 @@ import hmac
 import json
 import uuid
 
+import pytest
+from fastapi import HTTPException
+
 from app.api.v1.github.route import get_github_app_service
 from app.api.v1.secrets.route import get_vault_service
 from app.core.config import get_settings
@@ -173,6 +176,25 @@ def test_vault_envelope_encrypts_and_survives_kek_rotation(monkeypatch):
     assert decrypt_value(encrypted) == "sk-super-secret"
     assert old_fingerprint  # fingerprint is a stable, non-reversible display token
     assert encrypt_value("sk-new") != encrypted
+
+
+@pytest.mark.asyncio
+async def test_sync_installation_rejects_malformed_repository_id():
+    class Repo:
+        async def get_repository_by_external_id(self, *_args):
+            raise AssertionError("malformed GitHub data must not reach the repository")
+
+    service = GitHubAppService(repo=Repo())
+
+    async def malformed_response(*_args, **_kwargs):
+        return {"repositories": [{"id": "not-a-number"}]}
+
+    service.request = malformed_response
+    with pytest.raises(HTTPException) as raised:
+        await service.sync_installation(99)
+
+    assert raised.value.status_code == 502
+    assert raised.value.detail == "GitHub returned an invalid repository entry"
 
 
 def test_webhook_signature_is_constant_time_checked(monkeypatch):
