@@ -30,7 +30,7 @@ jobs:
         working-directory: .
         run: |
           (cd apps/backend && python scripts/dump_openapi.py > "$RUNNER_TEMP/openapi.json")
-          git diff --no-index --exit-code packages/contract/openapi.json "$RUNNER_TEMP/openapi.json"
+          python apps/backend/scripts/check_openapi.py packages/contract/openapi.json "$RUNNER_TEMP/openapi.json"
       - name: Run tests
         run: python -m pytest -q
 

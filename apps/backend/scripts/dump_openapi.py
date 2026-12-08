@@ -1,8 +1,8 @@
 """Print FastAPI's live OpenAPI schema as JSON.
 
 Used by CI to detect drift between the backend routes and the committed
-contract at packages/contract/openapi.json. No trailing newline is emitted so
-the output matches the committed file exactly.
+contract at packages/contract/openapi.json. The CI checker compares parsed JSON
+so harmless object-key ordering differences do not count as contract drift.
 """
 
 import json
