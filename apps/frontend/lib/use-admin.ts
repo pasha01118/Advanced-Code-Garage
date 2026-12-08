@@ -13,7 +13,6 @@ export interface AdminStatus {
 
 interface Verification {
   userId?: string;
-  sessionVersion?: number;
   attempt: number;
   isAdmin: boolean | null;
   error: string | null;
@@ -24,11 +23,7 @@ interface Verification {
  * ADMIN_USER_IDS allowlist). A transport/auth-provider failure stays unknown;
  * it must not be presented as a confirmed non-admin denial.
  */
-export function useAdminStatus(
-  enabled: boolean,
-  userId?: string,
-  sessionVersion?: number
-): AdminStatus {
+export function useAdminStatus(enabled: boolean, userId?: string): AdminStatus {
   const [verification, setVerification] = useState<Verification | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((current) => current + 1), []);
@@ -39,14 +34,13 @@ export function useAdminStatus(
     getAuthMe()
       .then((me) => {
         if (alive) {
-          setVerification({ userId, sessionVersion, attempt, isAdmin: me.is_admin, error: null });
+          setVerification({ userId, attempt, isAdmin: me.is_admin, error: null });
         }
       })
       .catch((err: unknown) => {
         if (alive) {
           setVerification({
             userId,
-            sessionVersion,
             attempt,
             isAdmin: null,
             error: err instanceof Error ? err.message : "Unable to verify admin access.",
@@ -57,13 +51,12 @@ export function useAdminStatus(
     return () => {
       alive = false;
     };
-  }, [enabled, userId, sessionVersion, attempt]);
+  }, [enabled, userId, attempt]);
 
   const matchesCurrentRequest = Boolean(
     enabled &&
       verification &&
       verification.userId === userId &&
-      verification.sessionVersion === sessionVersion &&
       verification.attempt === attempt
   );
   const isAdmin = matchesCurrentRequest ? verification?.isAdmin ?? null : null;
@@ -78,10 +71,6 @@ export function useAdminStatus(
 }
 
 /** Boolean convenience for navigation and admin-only UI controls. */
-export function useIsAdmin(
-  enabled: boolean,
-  userId?: string,
-  sessionVersion?: number
-): boolean {
-  return useAdminStatus(enabled, userId, sessionVersion).isAdmin === true;
+export function useIsAdmin(enabled: boolean, userId?: string): boolean {
+  return useAdminStatus(enabled, userId).isAdmin === true;
 }

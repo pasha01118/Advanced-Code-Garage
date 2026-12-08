@@ -25,7 +25,8 @@ import type { InstallationOut, RepositoryOut } from "@/lib/types";
 
 export default function RepositoriesPage() {
   const { session, loading: authLoading } = useAuthSession();
-  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
+  const userId = session?.user.id;
+  const isAdmin = useIsAdmin(Boolean(userId), userId);
   const [repositories, setRepositories] = useState<RepositoryOut[]>([]);
   const [installations, setInstallations] = useState<InstallationOut[]>([]);
   const [search, setSearch] = useState("");
@@ -54,10 +55,10 @@ export default function RepositoriesPage() {
   }, [isAdmin]);
 
   useEffect(() => {
-    if (authLoading || !session) return;
+    if (authLoading || !userId) return;
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
-  }, [authLoading, session, load]);
+  }, [authLoading, userId, load]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();

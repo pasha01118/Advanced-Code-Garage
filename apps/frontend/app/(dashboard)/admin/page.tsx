@@ -72,7 +72,7 @@ export default function AdminPage() {
   const [sentinelStreamConnected, setSentinelStreamConnected] = useState(false);
 
   const email = session?.user?.email ?? "";
-  const adminStatus = useAdminStatus(Boolean(session), session?.user.id, session?.expires_at);
+  const adminStatus = useAdminStatus(Boolean(session), session?.user.id);
   const isAdmin = adminStatus.isAdmin === true;
 
   const startBusy = (key: string) => setBusy((prev) => new Set(prev).add(key));

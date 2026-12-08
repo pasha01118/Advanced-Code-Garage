@@ -90,6 +90,42 @@ def test_es256_token_is_verified():
     assert claims["role"] == "authenticated"
 
 
+@pytest.mark.asyncio
+async def test_authenticated_dependency_accepts_valid_supabase_session_token(monkeypatch):
+    key, jwks = _ec_vectors()
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "iss": "https://acg-test.supabase.co/auth/v1",
+            "sub": "session-user",
+            "role": "authenticated",
+            "aud": "authenticated",
+            "iat": now,
+            "exp": now + 3600,
+        },
+        key,
+        algorithm="ES256",
+        headers={"kid": "kid-ec"},
+    )
+
+    monkeypatch.setattr(
+        auth,
+        "get_settings",
+        lambda: type("Settings", (), {"supabase_url": "https://acg-test.supabase.co"})(),
+    )
+
+    async def get_jwks(*, force=False):
+        return jwks
+
+    monkeypatch.setattr(auth, "_get_jwks", get_jwks)
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+    user = await auth.require_authenticated(await auth.require_user(credentials))
+
+    assert user["sub"] == "session-user"
+    assert user["role"] == "authenticated"
+
+
 def test_rs256_token_is_still_verified():
     pem, jwks = _rsa_vectors()
     token = jwt.encode(

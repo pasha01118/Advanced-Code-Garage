@@ -42,19 +42,20 @@ const NAV_ITEMS = [
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { session, loading } = useAuthSession();
-  const { swarm } = useLiveSwarm(Boolean(session));
+  const userId = session?.user.id;
+  const { swarm } = useLiveSwarm(Boolean(userId));
   const pathname = usePathname();
   const router = useRouter();
   const redirectedRef = useRef(false);
 
-  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
+  const isAdmin = useIsAdmin(Boolean(userId), userId);
 
   useEffect(() => {
-    if (!loading && !session && !redirectedRef.current) {
+    if (!loading && !userId && !redirectedRef.current) {
       redirectedRef.current = true;
       router.replace("/login");
     }
-  }, [loading, session, router]);
+  }, [loading, userId, router]);
 
   if (loading || !session) {
     return (

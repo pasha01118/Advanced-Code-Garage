@@ -34,6 +34,7 @@ function formatTime(value?: string | null): string {
 
 export default function SecretsPage() {
   const { session, loading: authLoading } = useAuthSession();
+  const userId = session?.user.id;
   const [secrets, setSecrets] = useState<SecretOut[]>([]);
   const [repositories, setRepositories] = useState<RepositoryOut[]>([]);
   const [audits, setAudits] = useState<Record<string, SecretAuditOut[]>>({});
@@ -65,10 +66,10 @@ export default function SecretsPage() {
   }, []);
 
   useEffect(() => {
-    if (authLoading || !session) return;
+    if (authLoading || !userId) return;
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
-  }, [authLoading, session, load]);
+  }, [authLoading, userId, load]);
 
   const repoName = (id: string | null | undefined) =>
     repositories.find((repo) => repo.id === id)?.full_name ?? id ?? "All repositories";

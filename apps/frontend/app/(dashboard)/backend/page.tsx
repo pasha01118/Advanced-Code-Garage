@@ -130,7 +130,8 @@ function ExternalRow({
 
 export default function BackendPage() {
   const { session, loading: authLoading } = useAuthSession();
-  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
+  const userId = session?.user.id;
+  const isAdmin = useIsAdmin(Boolean(userId), userId);
   const [appState, setAppState] = useState<AppStateOut | null>(null);
   const [metrics, setMetrics] = useState<MetricsOverviewOut | null>(null);
   const [sentinel, setSentinel] = useState<SentinelSnapshotOut | null>(null);
@@ -167,14 +168,14 @@ export default function BackendPage() {
   }, [isAdmin]);
 
   useEffect(() => {
-    if (authLoading || !session) return;
+    if (authLoading || !userId) return;
     const initial = window.setTimeout(() => void load(), 0);
     const timer = window.setInterval(() => void load(), 30_000);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(timer);
     };
-  }, [authLoading, session, load]);
+  }, [authLoading, userId, load]);
 
   const runNow = async () => {
     setRunningSentinel(true);

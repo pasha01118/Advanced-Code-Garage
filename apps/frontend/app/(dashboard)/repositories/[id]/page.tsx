@@ -100,7 +100,8 @@ export default function RepositoryWorkspacePage() {
   const params = useParams<{ id: string }>();
   const repositoryId = typeof params.id === "string" ? params.id : "";
   const { session, loading: authLoading } = useAuthSession();
-  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
+  const userId = session?.user.id;
+  const isAdmin = useIsAdmin(Boolean(userId), userId);
 
   const [tab, setTab] = useState<Tab>("overview");
   const [repository, setRepository] = useState<RepositoryOut | null>(null);
@@ -177,10 +178,10 @@ export default function RepositoryWorkspacePage() {
   }, [repositoryId]);
 
   useEffect(() => {
-    if (authLoading || !session) return;
+    if (authLoading || !userId) return;
     const timer = window.setTimeout(() => void loadCore(), 0);
     return () => window.clearTimeout(timer);
-  }, [authLoading, session, loadCore]);
+  }, [authLoading, userId, loadCore]);
 
   const loadFiles = useCallback(async () => {
     if (!repositoryId) return;
