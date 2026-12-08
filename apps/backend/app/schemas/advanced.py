@@ -34,6 +34,8 @@ class SnippetOut(BaseModel):
 
 class SnippetListOut(BaseModel):
     snippets: list[SnippetOut]
+    degraded: bool = False
+    warning: str | None = None
 
 
 class SnippetCreateRequest(BaseModel):
@@ -56,6 +58,8 @@ class HistoryEntryOut(BaseModel):
 
 class HistoryListOut(BaseModel):
     entries: list[HistoryEntryOut]
+    degraded: bool = False
+    warning: str | None = None
 
 
 class HistoryCreateRequest(BaseModel):
@@ -72,6 +76,8 @@ class LogHistoryEntryOut(BaseModel):
 
 class LogHistoryOut(BaseModel):
     entries: list[LogHistoryEntryOut]
+    degraded: bool = False
+    warning: str | None = None
 
 
 class NotificationOut(BaseModel):
@@ -155,6 +161,8 @@ class AuditEntryOut(BaseModel):
 
 class AuditListOut(BaseModel):
     entries: list[AuditEntryOut]
+    degraded: bool = False
+    warning: str | None = None
 
 
 class MetricPointOut(BaseModel):

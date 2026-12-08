@@ -12,6 +12,7 @@ from urllib.parse import quote
 from fastapi import HTTPException, status
 
 from app.core.auth import _is_admin
+from app.core.degradation import safe_read
 from app.schemas.repo_ops import (
     BranchCreateRequest,
     BranchListOut,
@@ -59,6 +60,15 @@ class RepoOpsService:
     @property
     def repo(self):
         return self.github.repo
+
+    async def list_repositories(self, user: dict) -> list[dict]:
+        """List only repositories the caller may read; admins retain global view."""
+        if _is_admin(user):
+            return await self.repo.list_repositories()
+        user_id = user.get("sub")
+        if not isinstance(user_id, str) or not user_id:
+            return []
+        return await self.repo.list_repositories_for_user(user_id)
 
     async def resolve(self, repository_id: str, user: dict, *, write: bool = False) -> dict:
         row = await self.repo.get_repository(repository_id)
@@ -608,13 +618,19 @@ class RepoOpsService:
     async def audit(
         self, repository_id: str, user: dict, limit: int = 100
     ) -> RepoAuditListOut:
+        # Resolve performs the required caller-scoped authorization first. Only
+        # the optional audit-history read is allowed to degrade to an empty list.
         row = await self.resolve(repository_id, user)
-        if not _is_admin(user):
-            role = await self.repo.get_role(str(row["id"]), str(user.get("sub") or ""))
-            if role not in ("owner", "write", "read"):
-                raise HTTPException(status_code=403, detail="Repository access denied")
-        entries = await self.repo.list_audit(str(row["id"]), limit)
-        return RepoAuditListOut(entries=entries)
+        entries, degraded = await safe_read(
+            self.repo.list_audit(str(row["id"]), limit),
+            [],
+            operation="repository audit log",
+        )
+        return RepoAuditListOut(
+            entries=entries,
+            degraded=degraded,
+            warning=("Repository audit history is temporarily unavailable." if degraded else None),
+        )
 
     async def permissions(self, repository_id: str) -> RepoRoleListOut:
         entries = await self.repo.list_permissions(repository_id)

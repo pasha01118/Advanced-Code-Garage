@@ -92,14 +92,58 @@ export function streamUrl(path: string): string {
   return apiUrl(path);
 }
 
-export async function authHeaders(): Promise<Record<string, string>> {
-  if (!supabase) return {};
+export class AuthSessionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthSessionError";
+  }
+}
+
+const SESSION_REFRESH_WINDOW_SECONDS = 60;
+
+export async function authHeaders(
+  options: { forceRefresh?: boolean } = {}
+): Promise<Record<string, string>> {
+  if (!supabase) {
+    throw new AuthSessionError("Supabase authentication is not configured.");
+  }
   try {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  } catch {
-    return {};
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    let session = data.session;
+    if (!session) {
+      throw new AuthSessionError("Sign in to access this resource.");
+    }
+
+    const expiresAt = session.expires_at;
+    if (
+      options.forceRefresh ||
+      (typeof expiresAt === "number" &&
+        expiresAt <= Math.floor(Date.now() / 1000) + SESSION_REFRESH_WINDOW_SECONDS)
+    ) {
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.error || !refreshed.data.session) {
+        throw new AuthSessionError(
+          "Your sign-in session could not be refreshed. Retry or sign in again."
+        );
+      }
+      session = refreshed.data.session;
+    }
+
+    if (!session.access_token) {
+      throw new AuthSessionError("The active sign-in session has no access token. Please sign in again.");
+    }
+    return { Authorization: `Bearer ${session.access_token}` };
+  } catch (error) {
+    if (error instanceof AuthSessionError) throw error;
+    throw new AuthSessionError("Unable to read the active sign-in session. Please retry.");
+  }
+}
+
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiRequestError";
   }
 }
 
@@ -117,22 +161,36 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore non-JSON error bodies
     }
-    throw new Error(detail);
+    throw new ApiRequestError(detail, res.status);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
 async function requestAuthed<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = {
-    ...(init.headers as Record<string, string> | undefined),
-    ...(await authHeaders()),
+  const send = async (forceRefresh = false): Promise<T> => {
+    const headers = new Headers(init.headers);
+    for (const [name, value] of Object.entries(await authHeaders({ forceRefresh }))) {
+      headers.set(name, value);
+    }
+    return request<T>(path, { ...init, headers });
   };
-  return request<T>(path, { ...init, headers });
+
+  try {
+    return await send();
+  } catch (error) {
+    // Refresh once when the backend rejects a still-present access token. Do
+    // not retry 403s or non-auth failures, and never send an unauthenticated
+    // request as a fallback.
+    if (error instanceof ApiRequestError && error.status === 401) {
+      return send(true);
+    }
+    throw error;
+  }
 }
 
 export function getSwarm(): Promise<SwarmResponse> {
-  return request<SwarmResponse>("/v1/agents/swarm");
+  return requestAuthed("/v1/agents/swarm");
 }
 
 export function setExecutionMode(mode: ExecutionMode): Promise<{ system_mode: ExecutionMode; status: string }> {

@@ -73,7 +73,7 @@ def test_save_google_key_validates_via_models_call(client, fakes, monkeypatch):
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(str(request.url))
+        calls.append((str(request.url), request.headers.get("x-goog-api-key")))
         return httpx.Response(200, json=GOOGLE_MODELS)
 
     _patch_httpx(monkeypatch, handler)
@@ -84,7 +84,8 @@ def test_save_google_key_validates_via_models_call(client, fakes, monkeypatch):
     assert body["status"] == "active"
     assert body["model_count"] == 2
     assert {m["id"] for m in body["models"]} == {"gemini-3.6-flash", "gemini-2.0-flash"}
-    assert "key" in calls[0]
+    assert calls == [("https://generativelanguage.googleapis.com/v1beta/models", "secret-key-abc")]
+    assert "key=" not in calls[0][0]
 
     stored = fakes["ai_keys"].rows[("test-user", "google")]
     assert stored["key_ciphertext"] != "secret-key-abc"

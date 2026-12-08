@@ -3,6 +3,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.auth import require_authenticated
+from app.core.degradation import safe_read
 from app.schemas.advanced import (
     HistoryCreateRequest,
     HistoryListOut,
@@ -32,7 +33,14 @@ async def list_snippets(
     user: AuthenticatedUser,
     service: TerminalService = Depends(get_terminal_service),
 ) -> SnippetListOut:
-    return SnippetListOut(snippets=await service.list_snippets(_owner(user)))
+    snippets, degraded = await safe_read(
+        service.list_snippets(_owner(user)), [], operation="terminal snippets"
+    )
+    return SnippetListOut(
+        snippets=snippets,
+        degraded=degraded,
+        warning=("Terminal snippets are temporarily unavailable." if degraded else None),
+    )
 
 
 @router.post("/snippets", response_model=SnippetOut, status_code=201)
@@ -75,7 +83,14 @@ async def list_history(
     limit: int = Query(default=100, ge=1, le=500),
     service: TerminalService = Depends(get_terminal_service),
 ) -> HistoryListOut:
-    return HistoryListOut(entries=await service.list_history(_owner(user), limit))
+    entries, degraded = await safe_read(
+        service.list_history(_owner(user), limit), [], operation="terminal command history"
+    )
+    return HistoryListOut(
+        entries=entries,
+        degraded=degraded,
+        warning=("Command history is temporarily unavailable." if degraded else None),
+    )
 
 
 @router.post("/history", response_model=dict, status_code=201)
@@ -104,7 +119,13 @@ async def log_history(
     search: Optional[str] = Query(default=None, max_length=120),
     service: TerminalService = Depends(get_terminal_service),
 ) -> LogHistoryOut:
-    entries = await service.log_history(
-        _owner(user), limit=limit, level=level, search=search
+    entries, degraded = await safe_read(
+        service.log_history(_owner(user), limit=limit, level=level, search=search),
+        [],
+        operation="terminal log history",
     )
-    return LogHistoryOut(entries=entries)
+    return LogHistoryOut(
+        entries=entries,
+        degraded=degraded,
+        warning=("Persisted log history is temporarily unavailable." if degraded else None),
+    )

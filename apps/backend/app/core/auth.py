@@ -1,46 +1,92 @@
 import asyncio
+import logging
 import time
 
 import httpx
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import JWTError, jwk, jwt
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import jwk, jwt
+from jose.exceptions import JOSEError, JWTError
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 _bearer = HTTPBearer(auto_error=False)
 _jwks_cache: dict | None = None
 _jwks_at: float = 0.0
 _jwks_refresh_at: float = 0.0
+_jwks_refresh_succeeded = False
 _jwks_refresh_lock = asyncio.Lock()
 JWKS_TTL_SECONDS = 3600.0
+# A short stale-while-revalidate window avoids rejecting otherwise valid,
+# unexpired tokens during a brief Supabase outage. JWT signature, issuer,
+# audience and expiry validation remain mandatory when using cached keys.
+JWKS_STALE_GRACE_SECONDS = 3600.0
 # Cooldown for forced refreshes triggered by an unknown `kid`. It bounds how
 # often unknown keys can hit the JWKS endpoint and coalesces concurrent calls.
 JWKS_REFRESH_COOLDOWN_SECONDS = 30.0
 ALGORITHMS = ["ES256", "RS256"]
 
 
+class JWKSUnavailable(RuntimeError):
+    """The signing-key provider could not supply a usable JWKS document."""
+
+
+class UnknownSigningKey(JWTError):
+    """A token's key ID is not present in the current signing-key set."""
+
+
 async def _get_jwks(*, force: bool = False) -> dict:
-    global _jwks_cache, _jwks_at, _jwks_refresh_at
+    global _jwks_cache, _jwks_at, _jwks_refresh_at, _jwks_refresh_succeeded
     async with _jwks_refresh_lock:
         now = time.monotonic()
-        if not force and _jwks_cache is not None and (now - _jwks_at) < JWKS_TTL_SECONDS:
+        cache_age = now - _jwks_at
+        if not force and _jwks_cache is not None and cache_age < JWKS_TTL_SECONDS:
             return _jwks_cache
         if force and now < _jwks_refresh_at and _jwks_cache is not None:
-            # Another request already refreshed during this cooldown.
+            # If the last refresh failed, an unknown key cannot safely be
+            # classified as an invalid token: it may have been rotated in.
+            if not _jwks_refresh_succeeded:
+                raise JWKSUnavailable("Signing keys could not be refreshed")
             return _jwks_cache
+
         settings = get_settings()
-        url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+        supabase_url = settings.supabase_url.rstrip("/")
+        if not supabase_url:
+            raise JWKSUnavailable("Supabase URL is not configured")
+        url = f"{supabase_url}/auth/v1/.well-known/jwks.json"
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(url, timeout=10.0)
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(url)
                 response.raise_for_status()
-                _jwks_cache = response.json()
-                _jwks_at = time.monotonic()
-        finally:
-            # Even a failed refresh gets a cooldown so bad keys cannot hammer
-            # the identity provider; genuine rotation retries after the window.
+                payload = response.json()
+            if not isinstance(payload, dict) or not isinstance(payload.get("keys"), list):
+                raise ValueError("Invalid JWKS document")
+            keys = payload["keys"]
+            if not keys or any(
+                not isinstance(item, dict) or not isinstance(item.get("kid"), str) or not item["kid"]
+                for item in keys
+            ):
+                raise ValueError("JWKS document contains no usable signing keys")
+        except Exception as exc:
             _jwks_refresh_at = time.monotonic() + JWKS_REFRESH_COOLDOWN_SECONDS
+            _jwks_refresh_succeeded = False
+            stale_age = time.monotonic() - _jwks_at
+            if (
+                not force
+                and _jwks_cache is not None
+                and stale_age <= JWKS_TTL_SECONDS + JWKS_STALE_GRACE_SECONDS
+            ):
+                logger.warning("Supabase JWKS refresh failed; using bounded cached keys (%s)", type(exc).__name__)
+                return _jwks_cache
+            logger.warning("Supabase JWKS unavailable (%s)", type(exc).__name__)
+            raise JWKSUnavailable("Supabase signing keys are temporarily unavailable") from exc
+
+        _jwks_cache = payload
+        _jwks_at = time.monotonic()
+        _jwks_refresh_at = _jwks_at + JWKS_REFRESH_COOLDOWN_SECONDS
+        _jwks_refresh_succeeded = True
         return _jwks_cache
 
 
@@ -48,16 +94,48 @@ def _decode(token: str, jwks: dict) -> dict:
     settings = get_settings()
     unverified = jwt.get_unverified_header(token)
     kid = unverified.get("kid")
-    keys = {item["kid"]: item for item in jwks.get("keys", []) if "kid" in item}
-    if kid not in keys:
-        raise JWTError("Unknown signing key")
-    rsa_key = jwk.construct(keys[kid])
+    keys = {
+        item["kid"]: item
+        for item in jwks.get("keys", [])
+        if isinstance(item, dict) and isinstance(item.get("kid"), str)
+    }
+    if not isinstance(kid, str) or kid not in keys:
+        raise UnknownSigningKey("Unknown signing key")
+    try:
+        signing_key = jwk.construct(keys[kid])
+    except (JOSEError, TypeError, ValueError) as exc:
+        # The token must not be rejected as an invalid credential when the
+        # trusted JWKS payload itself is malformed.
+        raise JWKSUnavailable("Supabase returned an invalid signing key") from exc
     return jwt.decode(
         token,
-        rsa_key,
+        signing_key,
         algorithms=ALGORITHMS,
         issuer=f"{settings.supabase_url.rstrip('/')}/auth/v1",
         audience="authenticated",
+        options={
+            "require_exp": True,
+            "require_iat": True,
+            "require_iss": True,
+            "require_aud": True,
+            "require_sub": True,
+        },
+    )
+
+
+def _invalid_token() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _jwks_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Authentication service is temporarily unavailable",
+        headers={"Retry-After": "5"},
     )
 
 
@@ -65,26 +143,39 @@ async def require_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> dict:
     if credentials is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     try:
         jwks = await _get_jwks()
-        return _decode(credentials.credentials, jwks)
-    except JWTError as exc:
-        # Only an unknown signing key justifies a refresh; malformed or expired
-        # tokens must not let unauthenticated callers hammer the JWKS endpoint.
-        if "Unknown signing key" not in str(exc):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from exc
+    except JWKSUnavailable as exc:
+        raise _jwks_unavailable() from exc
+
+    try:
+        user = _decode(credentials.credentials, jwks)
+    except UnknownSigningKey as exc:
+        # A key rotation is the only invalid-token case that warrants a refresh.
         try:
-            if time.monotonic() < _jwks_refresh_at:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
             refreshed = await _get_jwks(force=True)
-            return _decode(credentials.credentials, refreshed)
-        except Exception as refresh_exc:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from refresh_exc
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from exc
+        except JWKSUnavailable as refresh_exc:
+            raise _jwks_unavailable() from refresh_exc
+        try:
+            user = _decode(credentials.credentials, refreshed)
+        except JWTError as decode_exc:
+            raise _invalid_token() from decode_exc
+        except JWKSUnavailable as decode_exc:
+            raise _jwks_unavailable() from decode_exc
+    except JWTError as exc:
+        raise _invalid_token() from exc
+    except JWKSUnavailable as exc:
+        raise _jwks_unavailable() from exc
+
+    subject = user.get("sub")
+    if not isinstance(subject, str) or not subject.strip():
+        raise _invalid_token()
+    return user
 
 
 async def require_authenticated(user: dict = Depends(require_user)) -> dict:

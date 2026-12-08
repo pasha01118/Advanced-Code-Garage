@@ -37,7 +37,7 @@ Copy these from the Render service (same names, same values):
 | `GOOGLE_AI_STUDIO_PROXY` | |
 | `GOOGLE_AI_STUDIO_PROXY_TOKEN` | |
 | `OLLAMA_BASE_URL` | keep `http://localhost:11434` unless using a remote host |
-| `FRONTEND_URLS` | include the deployed frontend origin |
+| `FRONTEND_URLS` | comma-separated exact frontend origins (HTTPS in production); add each preview origin explicitly |
 | `ENVIRONMENT` | `production` |
 | `SENTINEL_INTERVAL_SECONDS` | informational on serverless |
 | `CRON_SECRET` | new random secret; Vercel Cron sends it as `Authorization: Bearer …` |

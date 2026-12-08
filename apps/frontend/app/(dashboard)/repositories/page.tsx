@@ -25,7 +25,7 @@ import type { InstallationOut, RepositoryOut } from "@/lib/types";
 
 export default function RepositoriesPage() {
   const { session, loading: authLoading } = useAuthSession();
-  const isAdmin = useIsAdmin(Boolean(session));
+  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
   const [repositories, setRepositories] = useState<RepositoryOut[]>([]);
   const [installations, setInstallations] = useState<InstallationOut[]>([]);
   const [search, setSearch] = useState("");

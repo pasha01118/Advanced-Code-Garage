@@ -130,7 +130,7 @@ function ExternalRow({
 
 export default function BackendPage() {
   const { session, loading: authLoading } = useAuthSession();
-  const isAdmin = useIsAdmin(Boolean(session));
+  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
   const [appState, setAppState] = useState<AppStateOut | null>(null);
   const [metrics, setMetrics] = useState<MetricsOverviewOut | null>(null);
   const [sentinel, setSentinel] = useState<SentinelSnapshotOut | null>(null);

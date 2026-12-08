@@ -25,15 +25,30 @@ class FakeRepoOpsRepository:
         self.repository = {
             "id": repository_id,
             "installation_id": 42,
+            "external_id": 123,
             "full_name": "acme/demo",
+            "name": "demo",
+            "owner_login": "acme",
+            "private": True,
             "default_branch": "main",
+            "html_url": "https://github.com/acme/demo",
+            "archived": False,
+            "disabled": False,
         }
         self.roles: dict[tuple[str, str], str] = {}
         self.audit: list[dict] = []
         self.idempotency: dict[str, dict] = {}
+        self.fail_audit = False
 
     async def get_repository(self, repository_id: str):
         return self.repository if repository_id == self.repository["id"] else None
+
+    async def list_repositories(self, limit=200):
+        return [self.repository][:limit]
+
+    async def list_repositories_for_user(self, user_id: str, limit=200):
+        role = await self.get_role(self.repository["id"], user_id)
+        return [self.repository][:limit] if role in {"owner", "write", "read"} else []
 
     async def get_role(self, repository_id: str, user_id: str):
         return self.roles.get((repository_id, user_id))
@@ -73,6 +88,8 @@ class FakeRepoOpsRepository:
         return row
 
     async def list_audit(self, repository_id, limit=100):
+        if self.fail_audit:
+            raise RuntimeError("audit table unavailable")
         return list(reversed(self.audit))[:limit]
 
     async def get_idempotent(self, key):
@@ -203,6 +220,25 @@ async def test_repo_ops_requires_explicit_permission(ops_env):
 
 
 @pytest.mark.asyncio
+async def test_repository_audit_read_degrades_only_after_authorization(ops_env):
+    service, _, repo = ops_env
+    reader = {"sub": "reader", "role": "authenticated"}
+    repo.roles[("repo-1", "reader")] = "read"
+    repo.fail_audit = True
+
+    result = await service.audit("repo-1", reader)
+
+    assert result.entries == []
+    assert result.degraded is True
+    assert result.warning
+
+    repo.roles.pop(("repo-1", "reader"))
+    with pytest.raises(HTTPException) as error:
+        await service.audit("repo-1", reader)
+    assert error.value.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_repo_ops_branches_files_pr_diffs_and_audit(ops_env):
     service, github, repo = ops_env
 
@@ -326,6 +362,23 @@ def test_repo_ops_api_routes(client, ops_env):
     # A fresh role-less user is rejected.
     repo.roles.pop(("repo-1", "test-user"))
     assert client.get("/api/v1/repositories/repo-1/branches").status_code == 403
+
+
+def test_repository_catalog_and_detail_require_read_permission(client, ops_env):
+    _, _, repo = ops_env
+
+    listing = client.get("/api/v1/repositories/")
+    assert listing.status_code == 200
+    assert listing.json()["repositories"] == []
+    assert client.get("/api/v1/repositories/repo-1").status_code == 403
+
+    repo.roles[("repo-1", "test-user")] = "read"
+    listing = client.get("/api/v1/repositories/")
+    assert listing.status_code == 200
+    assert [row["id"] for row in listing.json()["repositories"]] == ["repo-1"]
+    detail = client.get("/api/v1/repositories/repo-1")
+    assert detail.status_code == 200
+    assert detail.json()["full_name"] == "acme/demo"
 
 
 def test_permission_routes_require_admin(client, ops_env):

@@ -51,3 +51,5 @@ class SecretAuditOut(BaseModel):
 
 class SecretAuditListOut(BaseModel):
     entries: list[SecretAuditOut]
+    degraded: bool = False
+    warning: str | None = None

@@ -184,6 +184,8 @@ class RepoAuditOut(BaseModel):
 
 class RepoAuditListOut(BaseModel):
     entries: list[RepoAuditOut]
+    degraded: bool = False
+    warning: str | None = None
 
 
 class RepoRoleOut(BaseModel):

@@ -97,6 +97,8 @@ class AdminRepository(SupabaseRepository):
             "message": "Operational state storage is unavailable; service is in fail-closed mode.",
             "toggles": {name: False for name in DEFAULT_TOGGLES},
             "updated_at": None,
+            "degraded": True,
+            "warning": "Operational state storage is unavailable; service is in fail-closed mode.",
         }
 
     async def get_state(self) -> dict:

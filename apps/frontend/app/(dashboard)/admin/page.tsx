@@ -35,7 +35,7 @@ import {
   updateAdminAccount,
 } from "@/lib/api";
 import { subscribeSSE } from "@/lib/stream-sse";
-import { useIsAdmin } from "@/lib/use-admin";
+import { useAdminStatus } from "@/lib/use-admin";
 import type {
   AppStateOut,
   ProviderUsageOut,
@@ -61,6 +61,7 @@ export default function AdminPage() {
   const [sentinelDiscussion, setSentinelDiscussion] = useState<SentinelDiscussionEntry[]>([]);
   const [sentinelRunning, setSentinelRunning] = useState(false);
   const [sentinelLastRun, setSentinelLastRun] = useState<string | null | undefined>(null);
+  const [sentinelWarning, setSentinelWarning] = useState<string | null>(null);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +72,8 @@ export default function AdminPage() {
   const [sentinelStreamConnected, setSentinelStreamConnected] = useState(false);
 
   const email = session?.user?.email ?? "";
-  const isAdmin = useIsAdmin(Boolean(session));
+  const adminStatus = useAdminStatus(Boolean(session), session?.user.id, session?.expires_at);
+  const isAdmin = adminStatus.isAdmin === true;
 
   const startBusy = (key: string) => setBusy((prev) => new Set(prev).add(key));
   const stopBusy = (key: string) =>
@@ -110,6 +112,11 @@ export default function AdminPage() {
       setSentinelDiscussion(discussion);
       setSentinelRunning(snapshot.running);
       setSentinelLastRun(snapshot.last_run_at);
+      setSentinelWarning(
+        snapshot.degraded
+          ? snapshot.warning || "Sentinel storage is temporarily unavailable."
+          : null
+      );
     } catch (e) {
       setError((e as Error).message);
     }
@@ -307,7 +314,36 @@ export default function AdminPage() {
     }
   }
 
-  if (!isAdmin) {
+  if (adminStatus.isAdmin === null) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 max-w-md text-center">
+          {adminStatus.loading ? (
+            <Loader2 className="w-10 h-10 mx-auto mb-4 animate-spin text-blue-400" />
+          ) : (
+            <ShieldCheck className="w-10 h-10 mx-auto mb-4 text-amber-400" />
+          )}
+          <h2 className="text-xl font-bold mb-2">
+            {adminStatus.loading ? "Verifying admin access" : "Unable to verify admin access"}
+          </h2>
+          <p className="text-sm text-slate-400">
+            {adminStatus.error || "Confirming your current role with the backend."}
+          </p>
+          {!adminStatus.loading && (
+            <button
+              type="button"
+              onClick={adminStatus.retry}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Retry
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (adminStatus.isAdmin === false) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <div className="bg-slate-900 border border-red-900/60 rounded-xl p-8 max-w-md text-center">
@@ -393,6 +429,11 @@ export default function AdminPage() {
                   {appState.message && (
                     <p className="mt-2 text-sm text-slate-400">Message: <span className="text-slate-200">{appState.message}</span></p>
                   )}
+                  {appState.degraded && (
+                    <p role="status" className="mt-2 text-sm text-amber-300">
+                      {appState.warning || "Operational state is degraded; feature gates are failing closed."}
+                    </p>
+                  )}
                 </div>
 
                 <div className="border-t border-slate-800 pt-6">
@@ -471,6 +512,11 @@ export default function AdminPage() {
                 </div>
               </div>
             </div>
+            {sentinelWarning && (
+              <div role="status" className="mt-4 rounded-lg border border-amber-800/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+                {sentinelWarning}
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -531,6 +577,11 @@ export default function AdminPage() {
 
       {activeTab === "sentinel" && (
         <div className="space-y-6">
+          {sentinelWarning && (
+            <div role="status" className="rounded-lg border border-amber-800/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+              {sentinelWarning}
+            </div>
+          )}
           <section className="bg-slate-900 border border-slate-800 rounded-xl p-6">
             <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-yellow-400" /> Events

@@ -27,6 +27,8 @@ class AIModelListOut(BaseModel):
     provider: str
     cached: bool = False
     models: list[AIModelInfo] = []
+    degraded: bool = False
+    warning: str | None = None
 
 
 class AIKeyStatus(BaseModel):

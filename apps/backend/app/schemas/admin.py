@@ -16,6 +16,8 @@ class AppStateOut(BaseModel):
     message: str
     toggles: dict[str, bool]
     updated_at: datetime | None = None
+    degraded: bool = False
+    warning: str | None = None
 
 
 class SetAppStateRequest(BaseModel):

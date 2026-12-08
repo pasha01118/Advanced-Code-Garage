@@ -47,7 +47,7 @@ export interface paths {
         };
         /**
          * Get Agent Swarm
-         * @description Returns the current status of the agent team with the persistent mode.
+         * @description Return the current agent team status to an authenticated caller.
          */
         get: operations["get_agent_swarm_api_v1_agents_swarm_get"];
         put?: never;
@@ -1344,6 +1344,13 @@ export interface components {
              * @default []
              */
             models: components["schemas"]["AIModelInfo"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** AISaveKeyRequest */
         AISaveKeyRequest: {
@@ -1472,6 +1479,13 @@ export interface components {
              * @default Active
              */
             security_gate: string;
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** AppStateOut */
         AppStateOut: {
@@ -1484,6 +1498,13 @@ export interface components {
             };
             /** Updated At */
             updated_at?: string | null;
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /**
          * AppStatus
@@ -1513,6 +1534,13 @@ export interface components {
         AuditListOut: {
             /** Entries */
             entries: components["schemas"]["AuditEntryOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** AuthMeOut */
         AuthMeOut: {
@@ -1800,6 +1828,13 @@ export interface components {
         HistoryListOut: {
             /** Entries */
             entries: components["schemas"]["HistoryEntryOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** InstallationListOut */
         InstallationListOut: {
@@ -1848,6 +1883,13 @@ export interface components {
         LogHistoryOut: {
             /** Entries */
             entries: components["schemas"]["LogHistoryEntryOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** MergeOut */
         MergeOut: {
@@ -2270,6 +2312,13 @@ export interface components {
         RepoAuditListOut: {
             /** Entries */
             entries: components["schemas"]["RepoAuditOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** RepoAuditOut */
         RepoAuditOut: {
@@ -2458,6 +2507,13 @@ export interface components {
         SecretAuditListOut: {
             /** Entries */
             entries: components["schemas"]["SecretAuditOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** SecretAuditOut */
         SecretAuditOut: {
@@ -2711,6 +2767,13 @@ export interface components {
         SnippetListOut: {
             /** Snippets */
             snippets: components["schemas"]["SnippetOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** SnippetOut */
         SnippetOut: {

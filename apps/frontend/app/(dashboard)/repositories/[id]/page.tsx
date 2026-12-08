@@ -100,7 +100,7 @@ export default function RepositoryWorkspacePage() {
   const params = useParams<{ id: string }>();
   const repositoryId = typeof params.id === "string" ? params.id : "";
   const { session, loading: authLoading } = useAuthSession();
-  const isAdmin = useIsAdmin(Boolean(session));
+  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
 
   const [tab, setTab] = useState<Tab>("overview");
   const [repository, setRepository] = useState<RepositoryOut | null>(null);
@@ -108,6 +108,7 @@ export default function RepositoryWorkspacePage() {
   const [pulls, setPulls] = useState<PullOut[]>([]);
   const [tree, setTree] = useState<TreeEntryOut[]>([]);
   const [audit, setAudit] = useState<RepoAuditOut[]>([]);
+  const [auditWarning, setAuditWarning] = useState<string | null>(null);
   const [roles, setRoles] = useState<RepoRoleOut[]>([]);
   const [templates, setTemplates] = useState<TemplateOut[]>([]);
   const [diff, setDiff] = useState<CompareOut | null>(null);
@@ -158,7 +159,14 @@ export default function RepositoryWorkspacePage() {
     }
     if (results[3].status === "fulfilled") setPulls(results[3].value.pulls);
     if (results[4].status === "fulfilled") setTemplates(results[4].value.templates);
-    if (results[5].status === "fulfilled") setAudit(results[5].value.entries);
+    if (results[5].status === "fulfilled") {
+      setAudit(results[5].value.entries);
+      setAuditWarning(
+        results[5].value.degraded
+          ? results[5].value.warning || "Repository audit history is temporarily unavailable."
+          : null
+      );
+    }
     const failed = results.find((result) => result.status === "rejected");
     if (failed && failed.status === "rejected") {
       setError(failed.reason instanceof Error ? failed.reason.message : "Failed to load repository");
@@ -849,6 +857,11 @@ export default function RepositoryWorkspacePage() {
             <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-200">
               <History className="h-4 w-4 text-blue-400" /> Operation timeline
             </h2>
+            {auditWarning && (
+              <div role="status" className="mb-3 rounded-lg border border-amber-800/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+                {auditWarning}
+              </div>
+            )}
             {audit.length === 0 ? (
               <p className="text-xs text-slate-600">No repository operations recorded.</p>
             ) : (

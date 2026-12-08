@@ -73,16 +73,26 @@ def _patch_httpx(monkeypatch, handler):
     return transport
 
 
-def test_gemini_parses_candidate_text(monkeypatch):
-    _patch_httpx(
-        monkeypatch,
-        lambda request: httpx.Response(
+def test_gemini_parses_candidate_text_without_putting_key_in_url(monkeypatch):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), request.headers.get("x-goog-api-key")))
+        return httpx.Response(
             200,
             json={"candidates": [{"content": {"parts": [{"text": "  Hello Gemini  "}]}}]},
-        ),
-    )
+        )
+
+    _patch_httpx(monkeypatch, handler)
     provider = GeminiProvider("dummy-key")
     assert asyncio.run(provider.complete("hi")) == "Hello Gemini"
+    assert seen == [
+        (
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+            "dummy-key",
+        )
+    ]
+    assert "key=" not in seen[0][0]
 
 
 def test_gemini_error_cascades_in_router(monkeypatch):

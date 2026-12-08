@@ -2,8 +2,9 @@
 
 Every OpenAI-compatible entry exposes a Bearer-authenticated `GET <models>`
 endpoint that doubles as the cheap "first API call" used to validate a key.
-Google uses its `/v1beta/models` REST resource with `?key=`, and Ollama is a
-local/self-hosted engine with a key-less `/api/tags` endpoint.
+Google uses its `/v1beta/models` REST resource with the `x-goog-api-key`
+header, and Ollama is a local/self-hosted engine with a key-less `/api/tags`
+endpoint.
 
 Data points below were researched (Sep 2026) and are best-effort: free tiers
 change often, so the catalog is guidance, not a contract with the providers.
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 
 # kind:
 #   "openai"   - OpenAI-compatible, Authorization: Bearer <key>, GET {base}/{models_path}
-#   "google"   - Google AI Studio REST, GET {base}/models?key=<key>
+#   "google"   - Google AI Studio REST, x-goog-api-key header, GET {base}/models
 #   "ollama"   - key-less, GET {base}/api/tags
 
 

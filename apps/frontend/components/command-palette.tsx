@@ -16,7 +16,13 @@ interface PaletteItem {
   run?: () => Promise<void> | void;
 }
 
-export function CommandPalette({ isAdmin = false }: { isAdmin?: boolean }) {
+export function CommandPalette({
+  isAdmin = false,
+  enabled,
+}: {
+  isAdmin?: boolean;
+  enabled: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResultOut[]>([]);
@@ -28,7 +34,7 @@ export function CommandPalette({ isAdmin = false }: { isAdmin?: boolean }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
   const prefs = usePreferences();
-  const { refresh: refreshSwarm } = useLiveSwarm();
+  const { refresh: refreshSwarm } = useLiveSwarm(enabled);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

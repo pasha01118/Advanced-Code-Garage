@@ -9,6 +9,9 @@ DEFAULT_CORS_ORIGINS = [
     "http://localhost:5173",
     "https://advanced-code-garage-rgke.vercel.app",
 ]
+PRODUCTION_DEFAULT_CORS_ORIGINS = [
+    "https://advanced-code-garage-rgke.vercel.app",
+]
 
 
 class Settings(BaseSettings):
@@ -74,17 +77,33 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
 
     frontend_urls: str = ""
-    # Anchored: Starlette uses re.match, so without `$` an attacker domain like
-    # https://preview.vercel.app.evil.tld would be trusted with credentials.
-    frontend_origin_regex: str = r"^https://[a-zA-Z0-9-]+\.vercel\.app$"
 
     environment: str = "development"
 
     @property
     def cors_origins(self) -> list[str]:
+        """Return an exact origin allowlist; never trust a preview wildcard."""
         if not self.frontend_urls.strip():
-            return list(DEFAULT_CORS_ORIGINS)
-        return [origin.strip() for origin in self.frontend_urls.split(",") if origin.strip()]
+            origins = (
+                PRODUCTION_DEFAULT_CORS_ORIGINS
+                if self.is_production
+                else DEFAULT_CORS_ORIGINS
+            )
+        else:
+            origins = [
+                origin.strip()
+                for origin in self.frontend_urls.split(",")
+                if origin.strip()
+            ]
+
+        if any(origin == "*" or "*" in origin or origin.lower() == "null" for origin in origins):
+            raise ValueError("CORS origins must be explicit origins; wildcards and null are not allowed")
+
+        # Production pages must be delivered over TLS. Localhost remains
+        # available in development, but is never trusted by a production API.
+        if self.is_production:
+            origins = [origin for origin in origins if origin.startswith("https://")]
+        return list(dict.fromkeys(origins))
 
     @property
     def is_production(self) -> bool:

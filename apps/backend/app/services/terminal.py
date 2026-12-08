@@ -1,7 +1,11 @@
+import logging
+
 from app.repositories.agent_logs import AgentLogsRepository
 from app.repositories.projects import ProjectsRepository
 from app.repositories.terminal import SnippetsRepository, TerminalHistoryRepository
 from app.services.audit import AuditService
+
+logger = logging.getLogger(__name__)
 
 
 class TerminalService:
@@ -52,7 +56,12 @@ class TerminalService:
 
     async def add_history(self, owner_id: str, command: str) -> dict:
         row = await self.history.add(owner_id, command)
-        await self.history.prune(owner_id)
+        try:
+            # Retention is best-effort cleanup. A prune outage must not report
+            # failure after the command itself has already been persisted.
+            await self.history.prune(owner_id)
+        except Exception as exc:
+            logger.warning("Command history prune skipped (%s)", type(exc).__name__)
         return row
 
     async def list_history(self, owner_id: str, limit: int = 100) -> list[dict]:

@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from typing import Annotated, Literal
 
 from app.core.auth import require_authenticated
+from app.core.degradation import safe_read
 from app.schemas.agent import AgentStatus, AgentSwarmResponse
 from app.services.mode import ModeService
 from app.services.ops_state import require_service
@@ -11,6 +12,7 @@ from app.services.ops_state import require_service
 router = APIRouter(prefix="/api/v1/agents", tags=["Agents"])
 
 VALID_MODES = ("Autonomous", "AI-Man", "Manual")
+DEFAULT_MODE = "AI-Man"
 
 
 class ModeUpdateRequest(BaseModel):
@@ -33,10 +35,20 @@ ROSTER = [
 
 
 @router.get("/swarm", response_model=AgentSwarmResponse, dependencies=[Depends(require_service("swarm"))])
-async def get_agent_swarm(mode_service: ModeService = Depends(get_mode_service)) -> AgentSwarmResponse:
-    """Returns the current status of the agent team with the persistent mode."""
-    system_mode = await mode_service.get()
-    return AgentSwarmResponse(active_agents=ROSTER, system_mode=system_mode)
+async def get_agent_swarm(
+    _user: AuthenticatedUser,
+    mode_service: ModeService = Depends(get_mode_service),
+) -> AgentSwarmResponse:
+    """Return the current agent team status to an authenticated caller."""
+    system_mode, degraded = await safe_read(
+        mode_service.get(), DEFAULT_MODE, operation="agent swarm mode"
+    )
+    return AgentSwarmResponse(
+        active_agents=ROSTER,
+        system_mode=system_mode,
+        degraded=degraded,
+        warning=("Execution mode storage is unavailable; showing the default mode." if degraded else None),
+    )
 
 
 @router.post("/mode", dependencies=[Depends(require_service("swarm"))])

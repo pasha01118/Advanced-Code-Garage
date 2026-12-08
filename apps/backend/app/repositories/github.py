@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from app.repositories.base import SupabaseRepository
-from app.repositories.repo_ops import RepoOpsRepository
+from app.repositories.repo_ops import PERMISSIONS, ROLES, RepoOpsRepository
 
 INSTALLATIONS = "github_installations"
 REPOSITORIES = "github_repositories"
@@ -85,6 +85,34 @@ class GitHubRepository(RepoOpsRepository, SupabaseRepository):
         res = await self._run(
             self.db.table(REPOSITORIES)
             .select("*")
+            .order("full_name")
+            .limit(limit)
+            .execute
+        )
+        return res.data or []
+
+    async def list_repositories_for_user(self, user_id: str, limit: int = 200) -> list[dict]:
+        """Return only repositories with an explicit read-capable user grant."""
+        permission_res = await self._run(
+            self.db.table(PERMISSIONS)
+            .select("repository_id")
+            .eq("user_id", user_id)
+            .in_("role", list(ROLES))
+            .execute
+        )
+        repository_ids = list(
+            dict.fromkeys(
+                str(row["repository_id"])
+                for row in (getattr(permission_res, "data", None) or [])
+                if isinstance(row, dict) and row.get("repository_id")
+            )
+        )
+        if not repository_ids:
+            return []
+        res = await self._run(
+            self.db.table(REPOSITORIES)
+            .select("*")
+            .in_("id", repository_ids)
             .order("full_name")
             .limit(limit)
             .execute

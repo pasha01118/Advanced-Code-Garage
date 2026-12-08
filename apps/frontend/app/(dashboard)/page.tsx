@@ -14,6 +14,7 @@ import {
   Power,
 } from "lucide-react";
 import { useLiveSwarm } from "@/lib/use-live-swarm";
+import { useAuthSession } from "@/lib/use-auth-session";
 import { setExecutionMode } from "@/lib/api";
 import type { ExecutionMode } from "@/lib/types";
 import LiveTerminal from "@/components/live-terminal";
@@ -70,7 +71,8 @@ function AgentCard({
 }
 
 export default function DashboardPage() {
-  const { swarm, error, refresh } = useLiveSwarm();
+  const { session } = useAuthSession();
+  const { swarm, error, refresh } = useLiveSwarm(Boolean(session));
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
 
@@ -100,6 +102,11 @@ export default function DashboardPage() {
         {!swarm && error && (
           <span className="text-xs text-red-400 bg-red-950/40 border border-red-800/50 px-3 py-1.5 rounded-lg">
             Backend unavailable — retrying...
+          </span>
+        )}
+        {swarm?.degraded && (
+          <span role="status" className="text-xs text-amber-300 bg-amber-950/40 border border-amber-800/50 px-3 py-1.5 rounded-lg">
+            {swarm.warning || "Showing the default execution mode while storage recovers."}
           </span>
         )}
       </div>
