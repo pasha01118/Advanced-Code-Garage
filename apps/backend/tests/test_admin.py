@@ -211,6 +211,25 @@ class TestAdminSentinel:
 
 
 class TestAdminUsers:
+    @pytest.mark.asyncio
+    async def test_list_users_normalizes_missing_email(self):
+        class Bootstrap:
+            async def _list_users(self):
+                return [{"id": "phone-user", "email": None, "app_metadata": None}]
+
+        rows = await AdminUsersService(bootstrap=Bootstrap()).list_users()
+        assert rows == [
+            {
+                "id": "phone-user",
+                "email": "",
+                "created_at": None,
+                "confirmed": False,
+                "banned_until": None,
+                "admin": False,
+                "last_sign_in_at": None,
+            }
+        ]
+
     def test_list_users(self, admin_client):
         resp = admin_client.get("/api/v1/admin/users")
         assert resp.status_code == 200

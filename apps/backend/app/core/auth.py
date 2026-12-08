@@ -16,7 +16,6 @@ _bearer = HTTPBearer(auto_error=False)
 _jwks_cache: dict | None = None
 _jwks_at: float = 0.0
 _jwks_refresh_at: float = 0.0
-_jwks_refresh_succeeded = False
 _jwks_refresh_lock = asyncio.Lock()
 JWKS_TTL_SECONDS = 3600.0
 # A short stale-while-revalidate window avoids rejecting otherwise valid,
@@ -38,18 +37,25 @@ class UnknownSigningKey(JWTError):
 
 
 async def _get_jwks(*, force: bool = False) -> dict:
-    global _jwks_cache, _jwks_at, _jwks_refresh_at, _jwks_refresh_succeeded
+    global _jwks_cache, _jwks_at, _jwks_refresh_at
     async with _jwks_refresh_lock:
         now = time.monotonic()
         cache_age = now - _jwks_at
         if not force and _jwks_cache is not None and cache_age < JWKS_TTL_SECONDS:
             return _jwks_cache
-        if force and now < _jwks_refresh_at and _jwks_cache is not None:
-            # If the last refresh failed, an unknown key cannot safely be
-            # classified as an invalid token: it may have been rotated in.
-            if not _jwks_refresh_succeeded:
-                raise JWKSUnavailable("Signing keys could not be refreshed")
-            return _jwks_cache
+        if now < _jwks_refresh_at:
+            if force:
+                # A key that is absent from cached JWKS may have been rotated
+                # since the last successful fetch. Do not turn that uncertainty
+                # into a false 401 while a rate-limited refresh is pending.
+                raise JWKSUnavailable("Signing keys are in refresh cooldown")
+            if (
+                _jwks_cache is not None
+                and cache_age <= JWKS_TTL_SECONDS + JWKS_STALE_GRACE_SECONDS
+            ):
+                # Reuse bounded stale keys during the cooldown after an outage.
+                return _jwks_cache
+            raise JWKSUnavailable("Signing keys are temporarily unavailable")
 
         settings = get_settings()
         supabase_url = settings.supabase_url.rstrip("/")
@@ -71,7 +77,6 @@ async def _get_jwks(*, force: bool = False) -> dict:
                 raise ValueError("JWKS document contains no usable signing keys")
         except Exception as exc:
             _jwks_refresh_at = time.monotonic() + JWKS_REFRESH_COOLDOWN_SECONDS
-            _jwks_refresh_succeeded = False
             stale_age = time.monotonic() - _jwks_at
             if (
                 not force
@@ -86,7 +91,6 @@ async def _get_jwks(*, force: bool = False) -> dict:
         _jwks_cache = payload
         _jwks_at = time.monotonic()
         _jwks_refresh_at = _jwks_at + JWKS_REFRESH_COOLDOWN_SECONDS
-        _jwks_refresh_succeeded = True
         return _jwks_cache
 
 

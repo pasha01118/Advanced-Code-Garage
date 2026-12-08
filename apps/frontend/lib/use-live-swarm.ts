@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { getSwarm } from "./api";
+import { ApiRequestError, AuthSessionError, getSwarm } from "./api";
 import type { SwarmResponse } from "./types";
 
 export interface LiveSwarm {
@@ -20,19 +20,42 @@ let state: SwarmStoreState = { swarm: null, error: null };
 const listeners = new Set<() => void>();
 let inFlight = false;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let authFailure = false;
+
+function stopPolling(): void {
+  if (!pollTimer) return;
+  clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+function startPolling(): void {
+  if (pollTimer || authFailure || listeners.size === 0) return;
+  pollTimer = setInterval(() => {
+    void refreshShared();
+  }, 5000);
+}
 
 function emit(): void {
   for (const listener of listeners) listener();
 }
 
-async function refreshShared(): Promise<void> {
-  if (inFlight) return;
+async function refreshShared(allowAfterAuthFailure = false): Promise<void> {
+  if (inFlight || (authFailure && !allowAfterAuthFailure)) return;
   inFlight = true;
   try {
     const data = await getSwarm();
     state = { swarm: data, error: null };
+    authFailure = false;
+    startPolling();
   } catch (err) {
     state = { ...state, error: err instanceof Error ? err.message : "Failed to reach backend" };
+    const isAuthFailure =
+      err instanceof AuthSessionError ||
+      (err instanceof ApiRequestError && (err.status === 401 || err.status === 403));
+    if (isAuthFailure && listeners.size > 0) {
+      authFailure = true;
+      stopPolling();
+    }
   } finally {
     inFlight = false;
     emit();
@@ -41,18 +64,16 @@ async function refreshShared(): Promise<void> {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  if (!pollTimer) {
+  if (!authFailure) {
     void refreshShared();
-    pollTimer = setInterval(() => {
-      void refreshShared();
-    }, 5000);
+    startPolling();
   }
 
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0 && pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
+    if (listeners.size === 0) {
+      stopPolling();
+      authFailure = false;
     }
   };
 }
@@ -81,7 +102,7 @@ export function useLiveSwarm(enabled: boolean): LiveSwarm {
     swarm: snapshot.swarm,
     error: snapshot.error,
     refresh: () => {
-      if (enabled) void refreshShared();
+      if (enabled) void refreshShared(true);
     },
   };
 }

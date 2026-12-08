@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from app.core.config import get_settings
 
 ADMIN_ROLE = "admin"
+USER_PAGE_SIZE = 50  # Supabase Auth Admin API default page size.
 
 
 class BootstrapError(Exception):
@@ -55,27 +56,38 @@ class BootstrapService:
 
     async def _list_users(self) -> list[dict]:
         client = self._new_client()
+        users: list[dict] = []
+        page = 1
         try:
-            response = await client.get(f"{self._admin_api}/users", headers=self._headers())
+            while True:
+                response = await client.get(
+                    f"{self._admin_api}/users",
+                    headers=self._headers(),
+                    params={"page": page, "per_page": USER_PAGE_SIZE},
+                )
+                if response.status_code >= 300:
+                    raise BootstrapError(
+                        f"Supabase user lookup failed ({response.status_code}).",
+                        status.HTTP_502_BAD_GATEWAY,
+                    )
+                try:
+                    payload = response.json()
+                except ValueError as exc:
+                    raise BootstrapError(
+                        "Supabase returned an invalid user list.", status.HTTP_502_BAD_GATEWAY
+                    ) from exc
+                page_users = payload.get("users") if isinstance(payload, dict) else None
+                if not isinstance(page_users, list):
+                    raise BootstrapError(
+                        "Supabase returned an invalid user list.", status.HTTP_502_BAD_GATEWAY
+                    )
+                users.extend(user for user in page_users if isinstance(user, dict))
+                if len(page_users) < USER_PAGE_SIZE:
+                    return users
+                page += 1
         finally:
             if self._client is None:
                 await client.aclose()
-        if response.status_code >= 300:
-            raise BootstrapError(
-                f"Supabase user lookup failed ({response.status_code}).", status.HTTP_502_BAD_GATEWAY
-            )
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise BootstrapError(
-                "Supabase returned an invalid user list.", status.HTTP_502_BAD_GATEWAY
-            ) from exc
-        users = payload.get("users") if isinstance(payload, dict) else None
-        if not isinstance(users, list):
-            raise BootstrapError(
-                "Supabase returned an invalid user list.", status.HTTP_502_BAD_GATEWAY
-            )
-        return [user for user in users if isinstance(user, dict)]
 
     async def _create_user(self, email: str, password: str, name: str | None) -> dict:
         payload = {
@@ -121,7 +133,13 @@ class BootstrapService:
 
         # Never promote an existing account just because the caller knows its
         # email: that would be admin takeover without proof of control.
-        if any(u.get("email", "").lower() == email.lower() for u in users):
+        requested_email = email.casefold()
+        existing_emails = {
+            user["email"].casefold()
+            for user in users
+            if isinstance(user.get("email"), str)
+        }
+        if requested_email in existing_emails:
             raise BootstrapError(
                 "An account with that email already exists. Sign in and use the "
                 "admin password-reset flow to grant admin access.",

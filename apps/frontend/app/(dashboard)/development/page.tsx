@@ -65,6 +65,7 @@ function StatusBadge({ status }: { status: string }) {
 
 export default function DevelopmentPage() {
   const { session, loading: authLoading } = useAuthSession();
+  const userId = session?.user.id;
   const [agents, setAgents] = useState<DevAgent[]>([]);
   const [sessions, setSessions] = useState<DevSession[]>([]);
   const [repositories, setRepositories] = useState<RepositoryOut[]>([]);
@@ -100,7 +101,7 @@ export default function DevelopmentPage() {
   }, []);
 
   useEffect(() => {
-    if (authLoading || !session) return;
+    if (authLoading || !userId) return;
     let cancelled = false;
     void Promise.allSettled([
       listDevAgents(),
@@ -133,7 +134,7 @@ export default function DevelopmentPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, session]);
+  }, [authLoading, userId]);
 
   useEffect(() => {
     if (!selectedId) return;

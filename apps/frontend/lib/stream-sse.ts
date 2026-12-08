@@ -1,6 +1,6 @@
 "use client";
 
-import { AuthSessionError, authHeaders } from "./api";
+import { AuthSessionError, authHeaders, isRefreshableAuthFailure } from "./api";
 
 export interface SSEHandlers {
   onMessage: (data: string) => void;
@@ -21,6 +21,16 @@ function dispatchFrame(frame: string, onMessage: (data: string) => void): void {
     }
   }
   if (dataLines.length > 0) onMessage(dataLines.join("\n"));
+}
+
+async function canRefreshUnauthorizedResponse(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  try {
+    const body = (await response.clone().json()) as { detail?: unknown };
+    return isRefreshableAuthFailure(response.status, body.detail);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -73,7 +83,7 @@ export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
       };
       let res = await fetchWithSession();
       if (!res) return;
-      if (res.status === 401) {
+      if (await canRefreshUnauthorizedResponse(res)) {
         res = await fetchWithSession(true);
         if (!res) return;
       }

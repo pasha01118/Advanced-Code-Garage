@@ -21,10 +21,11 @@ class AdminUsersService:
             app_metadata = user.get("app_metadata") or {}
             if not isinstance(app_metadata, dict):
                 app_metadata = {}
+            email = user.get("email")
             rows.append(
                 {
                     "id": user.get("id"),
-                    "email": user.get("email", ""),
+                    "email": email if isinstance(email, str) else "",
                     "created_at": user.get("created_at"),
                     "confirmed": user.get("email_confirmed_at") is not None,
                     "banned_until": user.get("banned_until"),

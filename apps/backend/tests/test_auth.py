@@ -90,6 +90,42 @@ def test_es256_token_is_verified():
     assert claims["role"] == "authenticated"
 
 
+@pytest.mark.asyncio
+async def test_authenticated_dependency_accepts_valid_supabase_session_token(monkeypatch):
+    key, jwks = _ec_vectors()
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "iss": "https://acg-test.supabase.co/auth/v1",
+            "sub": "session-user",
+            "role": "authenticated",
+            "aud": "authenticated",
+            "iat": now,
+            "exp": now + 3600,
+        },
+        key,
+        algorithm="ES256",
+        headers={"kid": "kid-ec"},
+    )
+
+    monkeypatch.setattr(
+        auth,
+        "get_settings",
+        lambda: type("Settings", (), {"supabase_url": "https://acg-test.supabase.co"})(),
+    )
+
+    async def get_jwks(*, force=False):
+        return jwks
+
+    monkeypatch.setattr(auth, "_get_jwks", get_jwks)
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+    user = await auth.require_authenticated(await auth.require_user(credentials))
+
+    assert user["sub"] == "session-user"
+    assert user["role"] == "authenticated"
+
+
 def test_rs256_token_is_still_verified():
     pem, jwks = _rsa_vectors()
     token = jwt.encode(
@@ -156,7 +192,6 @@ async def test_jwks_outage_is_reported_as_service_unavailable(monkeypatch):
     monkeypatch.setattr(auth, "_jwks_cache", None)
     monkeypatch.setattr(auth, "_jwks_at", 0.0)
     monkeypatch.setattr(auth, "_jwks_refresh_at", 0.0)
-    monkeypatch.setattr(auth, "_jwks_refresh_succeeded", False)
     monkeypatch.setattr(
         auth,
         "get_settings",
@@ -182,12 +217,61 @@ async def test_jwks_outage_is_reported_as_service_unavailable(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_rotated_unknown_key_during_refresh_cooldown_is_not_a_false_401(monkeypatch):
+    key, cached_jwks = _ec_vectors()
+    rotated_jwks = {"keys": [{**cached_jwks["keys"][0], "kid": "kid-after-rotation"}]}
+    now = time.monotonic()
+    monkeypatch.setattr(auth, "_jwks_cache", cached_jwks)
+    monkeypatch.setattr(auth, "_jwks_at", now)
+    monkeypatch.setattr(
+        auth, "_jwks_refresh_at", now + auth.JWKS_REFRESH_COOLDOWN_SECONDS
+    )
+    monkeypatch.setattr(
+        auth,
+        "get_settings",
+        lambda: type("Settings", (), {"supabase_url": "https://acg-test.supabase.co"})(),
+    )
+
+    requests = []
+    real_async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda request: requests.append(request) or httpx.Response(200, json=rotated_jwks)
+    )
+    monkeypatch.setattr(
+        auth.httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: real_async_client(
+            transport=transport, timeout=kwargs.get("timeout")
+        ),
+    )
+    token = jwt.encode(
+        {
+            "iss": "https://acg-test.supabase.co/auth/v1",
+            "sub": "user-rotated",
+            "role": "authenticated",
+            "aud": "authenticated",
+            "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
+        },
+        key,
+        algorithm="ES256",
+        headers={"kid": "kid-after-rotation"},
+    )
+
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+    with pytest.raises(HTTPException) as error:
+        await auth.require_user(credentials)
+
+    assert error.value.status_code == 503
+    assert requests == []  # A refresh is throttled, so the key is unclassified.
+
+
+@pytest.mark.asyncio
 async def test_rotated_unknown_key_during_jwks_outage_is_not_a_false_401(monkeypatch):
     key, cached_jwks = _ec_vectors()
     monkeypatch.setattr(auth, "_jwks_cache", cached_jwks)
     monkeypatch.setattr(auth, "_jwks_at", time.monotonic() - auth.JWKS_TTL_SECONDS - 1)
     monkeypatch.setattr(auth, "_jwks_refresh_at", 0.0)
-    monkeypatch.setattr(auth, "_jwks_refresh_succeeded", True)
     monkeypatch.setattr(
         auth,
         "get_settings",

@@ -28,19 +28,39 @@ export function useAuthSession(): AuthState {
       };
     }
 
+    let authEventSeen = false;
+    const { data: listener } = supabase.auth.onAuthStateChange((event, current) => {
+      authEventSeen = true;
+      if (!mounted) return;
+      setSession((previous) => {
+        // The API client reads the current token directly from Supabase. Keep
+        // refresh-token events from changing this UI snapshot and retriggering
+        // every protected page's data effect for the same signed-in user.
+        if (event === "TOKEN_REFRESHED" && previous?.user.id === current?.user.id) {
+          return previous;
+        }
+        if (
+          event === "INITIAL_SESSION" &&
+          previous?.user.id === current?.user.id &&
+          previous?.access_token === current?.access_token
+        ) {
+          return previous;
+        }
+        return current;
+      });
+      setLoading(false);
+    });
+
     supabase.auth
       .getSession()
       .then(({ data }) => {
         if (mounted) {
-          setSession(data.session);
+          // Do not let a late storage read overwrite a newer auth event.
+          if (!authEventSeen) setSession(data.session);
           setLoading(false);
         }
       })
       .catch(() => finish());
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, current) => {
-      if (mounted) setSession(current);
-    });
 
     return () => {
       mounted = false;

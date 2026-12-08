@@ -147,6 +147,12 @@ export class ApiRequestError extends Error {
   }
 }
 
+export function isRefreshableAuthFailure(status: number, detail: unknown): boolean {
+  // Missing credentials cannot be repaired by refreshing a token. Retry only
+  // when the backend explicitly says the supplied token was invalid or expired.
+  return status === 401 && detail === "Invalid or expired token";
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), init);
   if (!res.ok) {
@@ -179,10 +185,13 @@ async function requestAuthed<T>(path: string, init: RequestInit = {}): Promise<T
   try {
     return await send();
   } catch (error) {
-    // Refresh once when the backend rejects a still-present access token. Do
-    // not retry 403s or non-auth failures, and never send an unauthenticated
-    // request as a fallback.
-    if (error instanceof ApiRequestError && error.status === 401) {
+    // Refresh only when the backend identifies an expired/invalid token. A
+    // missing Authorization header gets one stable error rather than another
+    // refresh event and a page-level reload loop.
+    if (
+      error instanceof ApiRequestError &&
+      isRefreshableAuthFailure(error.status, error.message)
+    ) {
       return send(true);
     }
     throw error;
