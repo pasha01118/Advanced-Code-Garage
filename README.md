@@ -331,10 +331,13 @@ advanced-code-garage/
 ├── package.json                      # workspace root (packageManager: pnpm@12.6.0)
 ├── pnpm-lock.yaml
 ├── Development.md                    # Phased execution plan
-├── Development_Roadmap.md            # Feature roadmap by phase
+├── Development_Roadmap.md            # Current feature roadmap by phase
+├── Sentinel_Zero_Budget_Roadmap.md   # Proposed 120-feature Sentinel/security/performance plan
 └── README.md
 ```
 
+> **Planned expansion:** [Sentinel + Product Evolution Roadmap](Sentinel_Zero_Budget_Roadmap.md) defines a phased, zero-additional-budget plan with 120 testable security, Sentinel, agent-safety, performance and reliability features. It is a plan only; those features are not implemented until code and tests land.
+>
 > The Sentinel *monitor* is live (provider/error scan, cache-flush heal, AI-engineer discussion in
 > `sentinel_events`/`sentinel_discussion` on a scheduled loop); AST auto-fix (`sentinel_healer.py`),
 > CI-webhook triggers, ChatOps, sandboxing/isolated runners, Docker deployment and voice/Git-Sir are

@@ -1719,11 +1719,8 @@ export interface components {
             repository_id?: string | null;
             /** Status */
             status: string;
-            /**
-             * Participants
-             * @default []
-             */
-            participants: string[];
+            /** Participants */
+            participants?: string[];
             /** Created At */
             created_at?: string | null;
             /** Updated At */
@@ -2604,11 +2601,8 @@ export interface components {
             goal: string;
             /** Repository Id */
             repository_id?: string | null;
-            /**
-             * Participants
-             * @default []
-             */
-            participants: string[];
+            /** Participants */
+            participants?: string[];
         };
         /** SessionListOut */
         SessionListOut: {

@@ -112,11 +112,6 @@
         ],
         "summary": "List Agents",
         "operationId": "list_agents_api_v1_development_agents_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -128,7 +123,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/development/sessions": {
@@ -138,11 +138,6 @@
         ],
         "summary": "List Sessions",
         "operationId": "list_sessions_api_v1_development_sessions_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -154,7 +149,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -162,20 +162,15 @@
         ],
         "summary": "Create Session",
         "operationId": "create_session_api_v1_development_sessions_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SessionCreateRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -198,7 +193,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/development/sessions/{session_id}": {
@@ -5002,8 +5002,7 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Participants",
-            "default": []
+            "title": "Participants"
           },
           "created_at": {
             "anyOf": [
@@ -7186,8 +7185,7 @@
             },
             "type": "array",
             "maxItems": 10,
-            "title": "Participants",
-            "default": []
+            "title": "Participants"
           }
         },
         "type": "object",
