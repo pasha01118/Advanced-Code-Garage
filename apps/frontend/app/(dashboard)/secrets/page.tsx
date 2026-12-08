@@ -37,6 +37,7 @@ export default function SecretsPage() {
   const [secrets, setSecrets] = useState<SecretOut[]>([]);
   const [repositories, setRepositories] = useState<RepositoryOut[]>([]);
   const [audits, setAudits] = useState<Record<string, SecretAuditOut[]>>({});
+  const [auditWarnings, setAuditWarnings] = useState<Record<string, string>>({});
   const [form, setForm] = useState({
     name: "",
     value: "",
@@ -122,6 +123,12 @@ export default function SecretsPage() {
     try {
       const result = await getSecretAudit(secretId);
       setAudits((current) => ({ ...current, [secretId]: result.entries }));
+      setAuditWarnings((current) => ({
+        ...current,
+        [secretId]: result.degraded
+          ? result.warning || "Secret access history is temporarily unavailable."
+          : "",
+      }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load audit");
     } finally {
@@ -295,6 +302,11 @@ export default function SecretsPage() {
                   </div>
                   {audits[secret.id] && (
                     <div className="mt-4 space-y-1 border-t border-slate-800 pt-3">
+                      {auditWarnings[secret.id] && (
+                        <div role="status" className="mb-2 text-[11px] text-amber-300">
+                          {auditWarnings[secret.id]}
+                        </div>
+                      )}
                       {audits[secret.id].length === 0 ? (
                         <div className="text-[11px] text-slate-600">No access recorded.</div>
                       ) : (

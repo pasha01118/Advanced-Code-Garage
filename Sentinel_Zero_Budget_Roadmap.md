@@ -1,5 +1,17 @@
 # Sentinel + Product Evolution Roadmap (Zero Additional Budget)
 
+## Current implementation status (2026-12-08)
+
+This is a code-versus-roadmap snapshot, not a claim that the full 120-item backlog is complete.
+
+| Area | Done | Remaining |
+|---|---|---|
+| Authentication | Backend verifies ES256/RS256 JWTs, issuer, audience, expiry, issued-at, subject and key ID; frontend REST/SSE requests use the active Bearer token, refresh near expiry and retry once after a 401; swarm polling is explicitly session-gated. Admin verification distinguishes pending/error from confirmed non-admin. | Complete a generated route-to-role matrix, test all JWT claim/key-rotation cases, and add step-up/MFA and bounded revocation controls. |
+| API reliability | Safe JSON handlers cover PostgREST, Supabase configuration, upstream transport/status and unexpected errors. Optional swarm, terminal, metrics, Sentinel and audit reads return explicit degraded defaults; repository and secret audit fallbacks run only after authorization. Production CORS now uses exact HTTPS origins only; preview origins must be added individually. | Add route-wide outage/failure-injection coverage, readiness/liveness separation, and bounded circuit/retry policies. Unexpected programming errors still return a sanitized 500 rather than being falsely reported as successful data. |
+| Authorization | Project/session/secret/terminal data is owner-scoped; repository catalog/detail/operations enforce explicit read/write grants or admin status; admin and feature gates fail closed. | Finish the cross-tenant matrix across every resource and verify each operational toggle at the service/action boundary. There is no dedicated deployments router today; `deployments` is only a stored toggle. |
+| External providers | AI validation/model discovery, GitHub App calls and Supabase Auth admin responses handle transport/status and malformed payloads without leaking raw upstream details. Google BYOK keys are sent in `x-goog-api-key` headers, not URLs. | Add exhaustive provider contract/failure tests, shared budgets/circuit breakers, and deployment-action enforcement before adding deployment endpoints. |
+| Validation | 151 backend tests pass; frontend ESLint, TypeScript, and production build pass; live OpenAPI matches the checked-in contract and generated TypeScript is synchronized. The layout now uses a system font stack, avoiding a network-dependent Google Fonts build step. | There is no frontend unit/browser-test script yet. Add focused auth/session integration coverage. |
+
 **Status: planning artifact only.** The 120 items below are proposed work; this document does not claim they are implemented. The backlog is based on the current repository on 2026-12-08. It is deliberately sequenced and testable rather than a promise to ship 120 features in one release.
 
 ## Goal

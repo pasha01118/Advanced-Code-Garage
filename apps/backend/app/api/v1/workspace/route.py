@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.v1.projects.route import get_project_service
 from app.core.auth import _is_admin, require_authenticated
+from app.core.degradation import safe_read
 from app.schemas.advanced import (
     AuditListOut,
     BulkProjectRequest,
@@ -99,8 +100,16 @@ async def workspace_audit(
             raise HTTPException(status_code=403, detail="Administrator access required.")
     else:
         owner_id = str(user.get("sub"))
-    entries = await audit.list(owner_id, limit=limit, action=action, since=since)
-    return AuditListOut(entries=entries)
+    entries, degraded = await safe_read(
+        audit.list(owner_id, limit=limit, action=action, since=since),
+        [],
+        operation="workspace audit log",
+    )
+    return AuditListOut(
+        entries=entries,
+        degraded=degraded,
+        warning=("Audit log storage is temporarily unavailable." if degraded else None),
+    )
 
 
 @router.patch("/projects/{project_id}")

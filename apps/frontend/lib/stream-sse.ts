@@ -1,6 +1,6 @@
 "use client";
 
-import { authHeaders } from "./api";
+import { AuthSessionError, authHeaders } from "./api";
 
 export interface SSEHandlers {
   onMessage: (data: string) => void;
@@ -59,16 +59,24 @@ export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
     controller = current;
 
     try {
-      const headers = await authHeaders();
-      if (stopped || current.signal.aborted) return;
-      const res = await fetch(url, {
-        headers: {
-          ...headers,
-          Accept: "text/event-stream",
-        },
-        signal: current.signal,
-        cache: "no-store",
-      });
+      const fetchWithSession = async (forceRefresh = false) => {
+        const headers = await authHeaders({ forceRefresh });
+        if (stopped || current.signal.aborted) return null;
+        return fetch(url, {
+          headers: {
+            ...headers,
+            Accept: "text/event-stream",
+          },
+          signal: current.signal,
+          cache: "no-store",
+        });
+      };
+      let res = await fetchWithSession();
+      if (!res) return;
+      if (res.status === 401) {
+        res = await fetchWithSession(true);
+        if (!res) return;
+      }
       if (res.status === 401 || res.status === 403) {
         // Retrying with a rejected session would loop forever.
         stopped = true;
@@ -98,7 +106,14 @@ export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
           boundary = buffer.indexOf("\n\n");
         }
       }
-    } catch {
+    } catch (error) {
+      // A missing/unreadable session is not a transient stream outage; avoid
+      // reconnecting forever without an Authorization header.
+      if (error instanceof AuthSessionError) {
+        stopped = true;
+        markDisconnected();
+        return;
+      }
       // Aborts are expected on unsubscribe; everything else retries.
     }
     if (!stopped) scheduleReconnect();

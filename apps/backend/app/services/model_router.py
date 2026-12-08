@@ -68,7 +68,11 @@ class GeminiProvider:
         for attempt in range(self.retries):
             try:
                 async with httpx.AsyncClient(timeout=timeout) as client:
-                    res = await client.post(url, params={"key": self.api_key}, json=payload)
+                    res = await client.post(
+                        url,
+                        headers={"x-goog-api-key": self.api_key},
+                        json=payload,
+                    )
                     last_body = res.text
                     res.raise_for_status()
                     data = res.json()

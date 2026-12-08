@@ -16,7 +16,11 @@ class AdminUsersService:
         users = await self._bootstrap._list_users()
         rows = []
         for user in users:
+            if not isinstance(user, dict):
+                continue
             app_metadata = user.get("app_metadata") or {}
+            if not isinstance(app_metadata, dict):
+                app_metadata = {}
             rows.append(
                 {
                     "id": user.get("id"),
@@ -48,7 +52,21 @@ class AdminUsersService:
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"Supabase user update failed ({response.status_code}).",
             )
-        return response.json()
+        if not response.content:
+            return {}
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Supabase returned an invalid user response.",
+            ) from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Supabase returned an invalid user response.",
+            )
+        return payload
 
     async def get_user(self, user_id: str) -> dict:
         """Fetch the current auth user so long-lived streams can re-check admin status."""

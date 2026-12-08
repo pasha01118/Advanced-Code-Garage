@@ -216,6 +216,7 @@ export default function AIIntegrationPage() {
   const [models, setModels] = useState<Record<string, AIModelInfo[]>>({});
   const [modelsCached, setModelsCached] = useState<Record<string, boolean>>({});
   const [modelsLoading, setModelsLoading] = useState<Record<string, boolean>>({});
+  const [modelWarnings, setModelWarnings] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
 
@@ -339,6 +340,10 @@ export default function AIIntegrationPage() {
         const result = await getAIModels(providerId);
         setModels((prev) => ({ ...prev, [providerId]: result.models }));
         setModelsCached((prev) => ({ ...prev, [providerId]: Boolean(result.cached) }));
+        setModelWarnings((prev) => ({
+          ...prev,
+          [providerId]: result.degraded ? result.warning || "Provider models are temporarily unavailable." : "",
+        }));
       } catch (err) {
         setErrors((prev) => ({ ...prev, [providerId]: err instanceof Error ? err.message : "Failed to load models" }));
       } finally {
@@ -520,6 +525,11 @@ export default function AIIntegrationPage() {
 
                     {isExpanded && (
                       <div className="mt-3">
+                        {modelWarnings[provider.id] && (
+                          <div role="status" className="mb-2 rounded-lg border border-amber-800/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+                            {modelWarnings[provider.id]}
+                          </div>
+                        )}
                         {modelList.length === 0 ? (
                           <div className="text-xs text-slate-500">No models returned.</div>
                         ) : (

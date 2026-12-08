@@ -189,7 +189,9 @@ class AIIntegrationService:
     @staticmethod
     def _endpoint(entry, api_key: str | None, base_url: str | None):
         if entry.kind == "google":
-            return f"{entry.base_url}/models", {}, {"key": api_key}, {}
+            # Keep Google API keys out of URLs: request URLs can be retained in
+            # reverse-proxy, tracing, and HTTP client logs.
+            return f"{entry.base_url}/models", {"x-goog-api-key": api_key or ""}, None, {}
         return (
             f"{base_url.rstrip('/')}/{entry.models_path.lstrip('/')}",
             {"Authorization": f"Bearer {api_key}"},
@@ -230,10 +232,16 @@ class AIIntegrationService:
 
     @staticmethod
     def _extract_models(kind: str, data) -> list[dict]:
+        if not isinstance(data, dict):
+            raise ValueError("Provider returned an unexpected response")
         models: list[dict] = []
         if kind == "google":
-            raw = data.get("models", []) if isinstance(data, dict) else []
+            raw = data.get("models")
+            if not isinstance(raw, list):
+                raise ValueError("Provider returned an unexpected response")
             for m in raw:
+                if not isinstance(m, dict):
+                    continue
                 mid = m.get("name") or ""
                 if mid.startswith("models/"):
                     mid = mid[len("models/"):]
@@ -247,8 +255,12 @@ class AIIntegrationService:
                         }
                     )
         elif kind == "ollama":
-            raw = data.get("models", []) if isinstance(data, dict) else []
+            raw = data.get("models")
+            if not isinstance(raw, list):
+                raise ValueError("Provider returned an unexpected response")
             for m in raw:
+                if not isinstance(m, dict):
+                    continue
                 mid = m.get("model") or m.get("name") or ""
                 if mid:
                     models.append(
@@ -260,8 +272,12 @@ class AIIntegrationService:
                         }
                     )
         else:
-            raw = data.get("data", []) if isinstance(data, dict) else []
+            raw = data.get("data")
+            if not isinstance(raw, list):
+                raise ValueError("Provider returned an unexpected response")
             for m in raw:
+                if not isinstance(m, dict):
+                    continue
                 mid = m.get("id")
                 if mid:
                     models.append(
@@ -325,11 +341,11 @@ class AIIntegrationService:
                     model_count=len(models),
                     models=models,
                 )
-            except ValueError:
+            except (ValueError, TypeError, AttributeError):
                 return AIValidateOut(
                     provider=entry.id,
                     status="error",
-                    message="Provider returned an unexpected (non-JSON) response",
+                    message="Provider returned an unexpected response",
                     models=[],
                 )
 
@@ -451,7 +467,15 @@ class AIIntegrationService:
 
         result = await self._run_validation(entry, key, url, target=target)
         await self._persist_validation(owner_id, provider, result)
-        return AIModelListOut(provider=provider, cached=False, models=[m.model_dump() for m in result.models])
+        return AIModelListOut(
+            provider=provider,
+            cached=False,
+            models=[m.model_dump() for m in result.models],
+            degraded=result.status != "active",
+            warning=(result.message or "Provider model data is temporarily unavailable.")
+            if result.status != "active"
+            else None,
+        )
 
     async def delete(self, owner_id: str, provider: str) -> bool:
         SessionModelCache.pop(f"{owner_id}:{provider}")

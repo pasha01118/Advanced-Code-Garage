@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, Query
 
 from app.core.auth import require_admin, require_authenticated
 from app.schemas.repo_ops import (
@@ -26,7 +26,6 @@ from app.schemas.repo_ops import (
     TreeListOut,
 )
 from app.schemas.repositories import RepositoryListOut, RepositoryOut
-from app.services.github_app import GitHubAppService, get_github_app_service
 from app.services.ops_state import require_service
 from app.services.repo_ops import RepoOpsService, get_repo_ops_service
 
@@ -40,9 +39,9 @@ RequestID = Header(default="", alias="X-Request-ID")
 async def list_repositories(
     user: dict = Depends(require_authenticated),
     _enabled=GitOps,
-    service: GitHubAppService = Depends(get_github_app_service),
+    service: RepoOpsService = Depends(get_repo_ops_service),
 ) -> RepositoryListOut:
-    rows = await service.repo.list_repositories()
+    rows = await service.list_repositories(user)
     return RepositoryListOut(repositories=rows)
 
 
@@ -51,11 +50,9 @@ async def get_repository(
     repository_id: str,
     user: dict = Depends(require_authenticated),
     _enabled=GitOps,
-    service: GitHubAppService = Depends(get_github_app_service),
+    service: RepoOpsService = Depends(get_repo_ops_service),
 ) -> RepositoryOut:
-    row = await service.repo.get_repository(repository_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Repository not found")
+    row = await service.resolve(repository_id, user)
     return RepositoryOut(**row)
 
 
@@ -249,7 +246,7 @@ async def list_templates(
 @router.get("/{repository_id}/audit", response_model=RepoAuditListOut)
 async def list_audit(
     repository_id: str,
-    limit: int = 100,
+    limit: int = Query(default=100, ge=1, le=500),
     user: dict = Depends(require_authenticated),
     _enabled=GitOps,
     service: RepoOpsService = Depends(get_repo_ops_service),

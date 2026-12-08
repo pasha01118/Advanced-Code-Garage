@@ -64,7 +64,18 @@ class BootstrapService:
             raise BootstrapError(
                 f"Supabase user lookup failed ({response.status_code}).", status.HTTP_502_BAD_GATEWAY
             )
-        return response.json().get("users", [])
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise BootstrapError(
+                "Supabase returned an invalid user list.", status.HTTP_502_BAD_GATEWAY
+            ) from exc
+        users = payload.get("users") if isinstance(payload, dict) else None
+        if not isinstance(users, list):
+            raise BootstrapError(
+                "Supabase returned an invalid user list.", status.HTTP_502_BAD_GATEWAY
+            )
+        return [user for user in users if isinstance(user, dict)]
 
     async def _create_user(self, email: str, password: str, name: str | None) -> dict:
         payload = {
@@ -85,7 +96,7 @@ class BootstrapService:
     @staticmethod
     def _user_is_admin(user: dict) -> bool:
         app_metadata = user.get("app_metadata") or {}
-        return app_metadata.get("role") == ADMIN_ROLE
+        return isinstance(app_metadata, dict) and app_metadata.get("role") == ADMIN_ROLE
 
     async def bootstrap(self, email: str, password: str, name: str | None, token: str | None) -> dict:
         settings = self._settings()
@@ -123,7 +134,16 @@ class BootstrapService:
                 f"Admin account creation failed ({response.status_code}).",
                 status.HTTP_400_BAD_REQUEST,
             )
-        created = response.json()
+        try:
+            created = response.json()
+        except ValueError as exc:
+            raise BootstrapError(
+                "Supabase returned an invalid account response.", status.HTTP_502_BAD_GATEWAY
+            ) from exc
+        if not isinstance(created, dict) or not created.get("id"):
+            raise BootstrapError(
+                "Supabase returned an invalid account response.", status.HTTP_502_BAD_GATEWAY
+            )
         return {
             "user_id": created.get("id"),
             "email": email,

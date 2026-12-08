@@ -11,6 +11,7 @@ export default function AuditPage() {
   const [action, setAction] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -18,8 +19,10 @@ export default function AuditPage() {
       const result = await getAuditLog({ all_users: allUsers, action: action || undefined, limit: 200 });
       setEntries(result.entries);
       setError(null);
+      setWarning(result.degraded ? result.warning || "Audit data is temporarily unavailable." : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load audit log");
+      setWarning(null);
       setEntries([]);
     } finally {
       setLoading(false);
@@ -59,6 +62,7 @@ export default function AuditPage() {
       </div>
 
       {error && <div className="rounded-lg border border-red-800/60 bg-red-950/30 px-4 py-3 text-sm text-red-300">{error}</div>}
+      {warning && <div role="status" className="rounded-lg border border-amber-800/60 bg-amber-950/30 px-4 py-3 text-sm text-amber-300">{warning}</div>}
 
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
         <table className="w-full text-sm">

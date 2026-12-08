@@ -331,6 +331,8 @@ class TestAdminSchemaFallbacks:
         repo = AdminRepository(db=_MissingSchemaDB())
         state = await repo.get_state()
         assert state["status"] == "maintenance"
+        assert state["degraded"] is True
+        assert state["warning"]
         assert all(enabled is False for enabled in state["toggles"].values())
         assert await repo.list_provider_metrics() == []
         assert await repo.list_events() == []

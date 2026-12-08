@@ -2,10 +2,16 @@ import asyncio
 import hmac
 import logging
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, Header, HTTPException
+
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from postgrest.exceptions import APIError as PostgrestAPIError
 
 from app.core.config import get_settings
+from app.core.supabase import SupabaseConfigurationError
+from app.services.github_app import GitHubNotConfigured
 from app.services.ops_state import require_service
 from app.services.project import cancel_pipeline_tasks
 from app.services.sentinel_runtime import get_sentinel_service
@@ -57,12 +63,105 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Exact origins come from FRONTEND_URLS; the anchored regex additionally allows
-# single-label *.vercel.app preview deployments.
+
+@app.exception_handler(PostgrestAPIError)
+async def postgrest_error_handler(request: Request, exc: PostgrestAPIError) -> JSONResponse:
+    """Keep PostgREST failures typed and safe instead of leaking SQL/schema data."""
+    code = getattr(exc, "code", None) or "unknown"
+    logger.warning("PostgREST request unavailable on %s (%s)", request.url.path, code)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": "Database service is temporarily unavailable.",
+            "code": "storage_unavailable",
+            "degraded": True,
+        },
+        headers={"Retry-After": "5"},
+    )
+
+
+@app.exception_handler(SupabaseConfigurationError)
+async def supabase_configuration_error_handler(
+    request: Request, exc: SupabaseConfigurationError
+) -> JSONResponse:
+    logger.error("Supabase is not configured for %s", request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": "Database service is not configured.",
+            "code": "storage_unavailable",
+            "degraded": True,
+        },
+    )
+
+
+@app.exception_handler(GitHubNotConfigured)
+async def github_configuration_error_handler(
+    request: Request, exc: GitHubNotConfigured
+) -> JSONResponse:
+    logger.warning("GitHub App is not configured for %s", request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": "GitHub integration is not configured.",
+            "code": "upstream_unavailable",
+            "degraded": True,
+        },
+    )
+
+
+@app.exception_handler(httpx.HTTPStatusError)
+async def upstream_status_error_handler(
+    request: Request, exc: httpx.HTTPStatusError
+) -> JSONResponse:
+    logger.warning(
+        "Upstream returned an error on %s (status %s)",
+        request.url.path,
+        exc.response.status_code,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        content={
+            "detail": "An upstream service returned an error.",
+            "code": "upstream_rejected",
+            "degraded": True,
+        },
+    )
+
+
+@app.exception_handler(httpx.RequestError)
+async def upstream_request_error_handler(request: Request, exc: httpx.RequestError) -> JSONResponse:
+    # Do not log the exception string: upstream URLs can contain API keys.
+    logger.warning("Upstream request failed on %s (%s)", request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": "A required upstream service is temporarily unavailable.",
+            "code": "upstream_unavailable",
+            "degraded": True,
+        },
+        headers={"Retry-After": "5"},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Return a stable JSON error body without exposing internals or secrets."""
+    logger.error("Unhandled API exception on %s (%s)", request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "detail": "An unexpected server error occurred.",
+            "code": "internal_error",
+        },
+    )
+
+
+# Allow only explicitly configured origins. Preview deployments must be added
+# by exact origin rather than trusted through a broad *.vercel.app regex.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_origin_regex=settings.frontend_origin_regex,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],

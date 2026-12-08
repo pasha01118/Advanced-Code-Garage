@@ -1,11 +1,15 @@
 import base64
 import time
 
+import httpx
 import pytest
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from jose import jwt
 
+import app.core.auth as auth
 from app.core.auth import _decode
 from app.core.config import get_settings
 
@@ -75,6 +79,7 @@ def test_es256_token_is_verified():
             "role": "authenticated",
             "aud": "authenticated",
             "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
         },
         key,
         algorithm="ES256",
@@ -94,6 +99,7 @@ def test_rs256_token_is_still_verified():
             "role": "authenticated",
             "aud": "authenticated",
             "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
         },
         pem,
         algorithm="RS256",
@@ -112,6 +118,7 @@ def test_wrong_issuer_is_rejected():
             "role": "authenticated",
             "aud": "authenticated",
             "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
         },
         key,
         algorithm="ES256",
@@ -119,3 +126,100 @@ def test_wrong_issuer_is_rejected():
     )
     with pytest.raises(Exception):
         _decode_claims(token, jwks)
+
+def test_expiry_and_required_claims_are_enforced():
+    key, jwks = _ec_vectors()
+    claims = {
+        "iss": "https://acg-test.supabase.co/auth/v1",
+        "sub": "user-expired",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": int(time.time()) - 3600,
+        "exp": int(time.time()) - 1,
+    }
+    expired = jwt.encode(claims, key, algorithm="ES256", headers={"kid": "kid-ec"})
+    with pytest.raises(Exception):
+        _decode_claims(expired, jwks)
+
+    missing_exp = dict(claims)
+    missing_exp.pop("exp")
+    missing_exp["iat"] = int(time.time())
+    token_without_expiry = jwt.encode(
+        missing_exp, key, algorithm="ES256", headers={"kid": "kid-ec"}
+    )
+    with pytest.raises(Exception):
+        _decode_claims(token_without_expiry, jwks)
+
+
+@pytest.mark.asyncio
+async def test_jwks_outage_is_reported_as_service_unavailable(monkeypatch):
+    monkeypatch.setattr(auth, "_jwks_cache", None)
+    monkeypatch.setattr(auth, "_jwks_at", 0.0)
+    monkeypatch.setattr(auth, "_jwks_refresh_at", 0.0)
+    monkeypatch.setattr(auth, "_jwks_refresh_succeeded", False)
+    monkeypatch.setattr(
+        auth,
+        "get_settings",
+        lambda: type("Settings", (), {"supabase_url": "https://acg-test.supabase.co"})(),
+    )
+
+    real_async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda _request: httpx.Response(503))
+    monkeypatch.setattr(
+        auth.httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: real_async_client(
+            transport=transport, timeout=kwargs.get("timeout")
+        ),
+    )
+
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="not-a-token")
+    with pytest.raises(HTTPException) as error:
+        await auth.require_user(credentials)
+
+    assert error.value.status_code == 503
+    assert error.value.detail == "Authentication service is temporarily unavailable"
+
+
+@pytest.mark.asyncio
+async def test_rotated_unknown_key_during_jwks_outage_is_not_a_false_401(monkeypatch):
+    key, cached_jwks = _ec_vectors()
+    monkeypatch.setattr(auth, "_jwks_cache", cached_jwks)
+    monkeypatch.setattr(auth, "_jwks_at", time.monotonic() - auth.JWKS_TTL_SECONDS - 1)
+    monkeypatch.setattr(auth, "_jwks_refresh_at", 0.0)
+    monkeypatch.setattr(auth, "_jwks_refresh_succeeded", True)
+    monkeypatch.setattr(
+        auth,
+        "get_settings",
+        lambda: type("Settings", (), {"supabase_url": "https://acg-test.supabase.co"})(),
+    )
+
+    real_async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda _request: httpx.Response(503))
+    monkeypatch.setattr(
+        auth.httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: real_async_client(
+            transport=transport, timeout=kwargs.get("timeout")
+        ),
+    )
+    token = jwt.encode(
+        {
+            "iss": "https://acg-test.supabase.co/auth/v1",
+            "sub": "user-rotated",
+            "role": "authenticated",
+            "aud": "authenticated",
+            "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
+        },
+        key,
+        algorithm="ES256",
+        headers={"kid": "kid-after-rotation"},
+    )
+
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+    with pytest.raises(HTTPException) as error:
+        await auth.require_user(credentials)
+
+    assert error.value.status_code == 503
+    assert error.value.detail == "Authentication service is temporarily unavailable"

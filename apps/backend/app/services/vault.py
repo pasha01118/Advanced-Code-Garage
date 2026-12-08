@@ -1,5 +1,6 @@
 from fastapi import HTTPException, status
 
+from app.core.degradation import safe_read
 from app.core.vault import decrypt_value, encrypt_value, fingerprint
 from app.repositories.secrets import VaultRepository
 from app.schemas.secrets import (
@@ -98,8 +99,16 @@ class VaultService:
         secret = await self.repo.get(secret_id, owner_id)
         if not secret:
             raise HTTPException(status_code=404, detail="Secret not found")
-        rows = await self.repo.list_access(secret_id)
-        return SecretAuditListOut(entries=[SecretAuditOut(**row) for row in rows])
+        rows, degraded = await safe_read(
+            self.repo.list_access(secret_id),
+            [],
+            operation="secret access audit",
+        )
+        return SecretAuditListOut(
+            entries=[SecretAuditOut(**row) for row in rows],
+            degraded=degraded,
+            warning=("Secret access history is temporarily unavailable." if degraded else None),
+        )
 
     async def reveal(
         self,

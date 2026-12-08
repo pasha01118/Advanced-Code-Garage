@@ -3,9 +3,11 @@
 import { SquareTerminal, Cpu, Bot, Users } from "lucide-react";
 import LiveTerminal from "@/components/live-terminal";
 import { useLiveSwarm } from "@/lib/use-live-swarm";
+import { useAuthSession } from "@/lib/use-auth-session";
 
 export default function TerminalPage() {
-  const { swarm } = useLiveSwarm();
+  const { session } = useAuthSession();
+  const { swarm } = useLiveSwarm(Boolean(session));
 
   const stats = [
     { icon: Cpu, label: "Active Agents", value: swarm?.active_agents.length ?? "—" },

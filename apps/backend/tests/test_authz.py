@@ -1,12 +1,13 @@
 """Regression tests for the auth/authz gaps found in review."""
 
 import asyncio
-import re
 
 import httpx
 import pytest
+from fastapi import HTTPException
 
-from app.core.config import get_settings
+from app.core.auth import require_authenticated
+from app.core.config import Settings
 from app.services.ai_integration import AIIntegrationService, SessionModelCache
 from tests.fakes import FakeAIKeysRepository
 
@@ -55,10 +56,41 @@ def test_auth_me_exposes_backend_admin_decision(client, monkeypatch):
     assert client.get("/api/v1/auth/me").json()["is_admin"] is False
 
 
-def test_cors_regex_is_anchored():
-    pattern = re.compile(get_settings().frontend_origin_regex)
-    assert pattern.match("https://preview-1.vercel.app")
-    assert not pattern.match("https://preview.vercel.app.attacker.tld")
+def test_production_cors_uses_exact_tls_origins_and_rejects_wildcards():
+    assert Settings(environment="production").cors_origins == [
+        "https://advanced-code-garage-rgke.vercel.app"
+    ]
+    configured = Settings(
+        environment="production",
+        frontend_urls=(
+            "http://localhost:3000,https://preview-abc.vercel.app,"
+            "https://advanced-code-garage.vercel.app"
+        ),
+    )
+    assert configured.cors_origins == [
+        "https://preview-abc.vercel.app",
+        "https://advanced-code-garage.vercel.app",
+    ]
+    with pytest.raises(ValueError, match="explicit origins"):
+        Settings(environment="production", frontend_urls="*").cors_origins
+
+
+def test_cors_middleware_does_not_trust_unlisted_preview_origins(client):
+    approved = "https://advanced-code-garage-rgke.vercel.app"
+    for origin in (
+        approved,
+        "https://some-other-project.vercel.app",
+        "https://preview.vercel.app.attacker.tld",
+        "null",
+    ):
+        response = client.options(
+            "/",
+            headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+        )
+        if origin == approved:
+            assert response.headers.get("access-control-allow-origin") == approved
+        else:
+            assert "access-control-allow-origin" not in response.headers
 
 
 @pytest.mark.asyncio
@@ -74,3 +106,10 @@ async def test_failed_validation_is_not_cached(monkeypatch):
     result = await service.save_and_validate("u1", "groq", "bad-key", None)
     assert result.status == "error"
     assert SessionModelCache.get("u1:groq") is None
+
+
+@pytest.mark.asyncio
+async def test_unrecognized_postgres_role_is_denied():
+    with pytest.raises(HTTPException) as error:
+        await require_authenticated({"sub": "user-1", "role": "anon"})
+    assert error.value.status_code == 403

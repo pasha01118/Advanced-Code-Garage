@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { getSwarm } from "./api";
 import type { SwarmResponse } from "./types";
 
@@ -61,11 +61,27 @@ function getSnapshot(): SwarmStoreState {
   return state;
 }
 
-export function useLiveSwarm(): LiveSwarm {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+function subscribeWhenDisabled(): () => void {
+  return () => undefined;
+}
+
+export function useLiveSwarm(enabled: boolean): LiveSwarm {
+  const snapshot = useSyncExternalStore(
+    enabled ? subscribe : subscribeWhenDisabled,
+    getSnapshot,
+    getSnapshot
+  );
+
+  useEffect(() => {
+    if (enabled) return;
+    state = { swarm: null, error: null };
+    emit();
+  }, [enabled]);
   return {
     swarm: snapshot.swarm,
     error: snapshot.error,
-    refresh: () => refreshShared(),
+    refresh: () => {
+      if (enabled) void refreshShared();
+    },
   };
 }

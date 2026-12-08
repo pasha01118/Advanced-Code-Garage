@@ -61,11 +61,15 @@ class GitHubAppService:
             raise GitHubNotConfigured("GitHub App is not configured")
         now = int(time.time())
         key = settings.github_app_private_key.replace("\\n", "\n")
-        return jwt.encode(
-            {"iat": now - 60, "exp": now + 540, "iss": settings.github_app_id},
-            key,
-            algorithm="RS256",
-        )
+        try:
+            return jwt.encode(
+                {"iat": now - 60, "exp": now + 540, "iss": settings.github_app_id},
+                key,
+                algorithm="RS256",
+            )
+        except Exception as exc:
+            logger.warning("GitHub App signing configuration is invalid (%s)", type(exc).__name__)
+            raise GitHubNotConfigured("GitHub App signing configuration is invalid") from exc
 
     @staticmethod
     def path_segment(value: str) -> str:
@@ -90,9 +94,18 @@ class GitHubAppService:
             raise HTTPException(status_code=404, detail="GitHub installation not found")
         if response.status_code >= 400:
             raise HTTPException(status_code=502, detail="Could not obtain an installation token")
-        payload = response.json()
-        token = str(payload["token"])
-        expires_at = time.time() + max(60, int(payload.get("expires_in", 3600)))
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise HTTPException(status_code=502, detail="GitHub returned an invalid token response") from exc
+        token = payload.get("token") if isinstance(payload, dict) else None
+        if not isinstance(token, str) or not token:
+            raise HTTPException(status_code=502, detail="GitHub returned an invalid token response")
+        try:
+            lifetime = max(60, int(payload.get("expires_in", 3600)))
+        except (TypeError, ValueError):
+            lifetime = 3600
+        expires_at = time.time() + lifetime
         self._tokens[installation_id] = (token, expires_at)
         return token
 
@@ -142,19 +155,29 @@ class GitHubAppService:
                 return {}
             try:
                 return response.json()
-            except ValueError:
-                return {}
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=502, detail="GitHub returned an invalid response"
+                ) from exc
         raise HTTPException(status_code=502, detail="GitHub request failed")
 
     async def sync_installation(self, installation_id: int, actor: str | None = None) -> dict:
         repos = await self.request(
             installation_id, "GET", "/installation/repositories", params={"per_page": 100}
         )
-        repositories = repos.get("repositories", []) if isinstance(repos, dict) else []
+        repositories = repos.get("repositories") if isinstance(repos, dict) else None
+        if not isinstance(repositories, list):
+            raise HTTPException(
+                status_code=502, detail="GitHub returned an invalid repository list"
+            )
 
         added = 0
         updated = 0
         for repo in repositories:
+            if not isinstance(repo, dict) or not repo.get("id"):
+                raise HTTPException(
+                    status_code=502, detail="GitHub returned an invalid repository entry"
+                )
             existing = await self.repo.get_repository_by_external_id(
                 installation_id, int(repo["id"])
             )

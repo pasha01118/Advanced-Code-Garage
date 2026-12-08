@@ -75,6 +75,7 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
   const [snippetCommand, setSnippetCommand] = useState("");
   const [commandInput, setCommandInput] = useState("");
   const [toolsError, setToolsError] = useState<string | null>(null);
+  const [toolsWarning, setToolsWarning] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pausedRef = useRef(false);
   const nextKeyRef = useRef(0);
@@ -111,6 +112,11 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
       .then(([snippetData, historyData]) => {
         setSnippets(snippetData.snippets);
         setCommands(historyData.entries);
+        setToolsWarning(
+          snippetData.degraded || historyData.degraded
+            ? snippetData.warning || historyData.warning || "Some terminal data is temporarily unavailable."
+            : null
+        );
       })
       .catch((error: unknown) => {
         setToolsError(error instanceof Error ? error.message : "Terminal tools unavailable");
@@ -123,7 +129,14 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
     const timer = window.setTimeout(() => {
       void getLogHistory({ limit: 200, search: search || undefined })
         .then((data) => {
-          if (!cancelled) setHistoryLogs(data.entries);
+          if (!cancelled) {
+            setHistoryLogs(data.entries);
+            setToolsWarning(
+              data.degraded
+                ? data.warning || "Persisted log history is temporarily unavailable."
+                : null
+            );
+          }
         })
         .catch((error: unknown) => {
           if (!cancelled) setToolsError(error instanceof Error ? error.message : "History unavailable");
@@ -156,6 +169,11 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
     ]);
     setSnippets(snippetData.snippets);
     setCommands(historyData.entries);
+    setToolsWarning(
+      snippetData.degraded || historyData.degraded
+        ? snippetData.warning || historyData.warning || "Some terminal data is temporarily unavailable."
+        : null
+    );
   }, []);
 
   const handleSaveSnippet = async () => {
@@ -442,6 +460,11 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
                 {snippets.length} snippet(s) · {commands.length} command(s) · {historyLogs.length} persisted log row(s) loaded.
                 <br />
                 Commands are recorded as notes; no shell execution endpoint is exposed.
+              </div>
+            )}
+            {toolsWarning && (
+              <div role="status" className="rounded border border-amber-800/60 bg-amber-950/30 p-2 text-[11px] text-amber-300">
+                {toolsWarning}
               </div>
             )}
           </section>

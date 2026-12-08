@@ -42,12 +42,12 @@ const NAV_ITEMS = [
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { session, loading } = useAuthSession();
-  const { swarm } = useLiveSwarm();
+  const { swarm } = useLiveSwarm(Boolean(session));
   const pathname = usePathname();
   const router = useRouter();
   const redirectedRef = useRef(false);
 
-  const isAdmin = useIsAdmin(Boolean(session));
+  const isAdmin = useIsAdmin(Boolean(session), session?.user.id, session?.expires_at);
 
   useEffect(() => {
     if (!loading && !session && !redirectedRef.current) {
@@ -139,7 +139,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 })}
             </nav>
             <div className="flex items-center gap-1.5">
-              <CommandPalette isAdmin={isAdmin} />
+              <CommandPalette isAdmin={isAdmin} enabled={Boolean(session)} />
               <NotificationCenter />
               <ProfileMenu email={session?.user?.email} />
             </div>

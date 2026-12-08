@@ -16,6 +16,27 @@ def test_mode_update_is_persisted_across_reads(client):
     assert res.json()["system_mode"] == "Autonomous"
 
 
+def test_swarm_requires_authentication(bare_client):
+    assert bare_client.get("/api/v1/agents/swarm").status_code == 401
+
+
+def test_swarm_mode_storage_failure_returns_degraded_roster(client):
+    from app.main import app
+    from app.routers.agents import get_mode_service
+
+    class BrokenModeService:
+        async def get(self):
+            raise RuntimeError("storage unavailable")
+
+    app.dependency_overrides[get_mode_service] = lambda: BrokenModeService()
+    response = client.get("/api/v1/agents/swarm")
+
+    assert response.status_code == 200
+    assert response.json()["system_mode"] == "AI-Man"
+    assert response.json()["degraded"] is True
+    assert response.json()["warning"]
+
+
 def test_mode_rejects_invalid_value(client):
     res = client.post("/api/v1/agents/mode", json={"mode": "chaotic"})
     assert res.status_code == 422
