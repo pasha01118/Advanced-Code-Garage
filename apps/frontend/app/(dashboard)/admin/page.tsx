@@ -552,7 +552,7 @@ export default function AdminPage() {
                   {sentinelEvents.map((e) => (
                     <tr key={e.id} className="hover:bg-slate-950/50">
                       <td className="py-2 text-slate-400 font-mono text-xs">
-                        {new Date(e.created_at).toLocaleTimeString()}
+                        {e.created_at ? new Date(e.created_at).toLocaleTimeString() : "—"}
                       </td>
                       <td className="py-2">
                         <span className={`px-2 py-0.5 rounded text-xs font-medium border ${getSeverityColor(e.severity)}`}>

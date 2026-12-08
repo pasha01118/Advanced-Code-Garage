@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -267,3 +269,149 @@ class TestStillAdminMetadata:
             "app_metadata": {"role": "admin"},
         }
         assert await _still_admin(None, jwt_user, Users(), self._Ops()) is True
+
+
+class _MissingSchemaError(Exception):
+    code = "PGRST205"
+
+
+class _MissingSchemaQuery:
+    def select(self, *_args, **_kwargs):
+        return self
+
+    def eq(self, *_args, **_kwargs):
+        return self
+
+    def limit(self, *_args, **_kwargs):
+        return self
+
+    def order(self, *_args, **_kwargs):
+        return self
+
+    def execute(self):
+        raise _MissingSchemaError("Could not find table in schema cache")
+
+
+class _MissingSchemaDB:
+    def table(self, _name):
+        return _MissingSchemaQuery()
+
+
+class _MissingColumnError(Exception):
+    code = "PGRST204"
+
+
+class _LegacyInsertQuery:
+    def __init__(self, db):
+        self.db = db
+        self.payload = {}
+
+    def insert(self, payload):
+        self.payload = dict(payload)
+        return self
+
+    def execute(self):
+        self.db.attempts.append(self.payload)
+        if "rule_id" in self.payload:
+            raise _MissingColumnError("Could not find column in schema cache")
+        return SimpleNamespace(data=[{"id": "legacy-event", **self.payload}])
+
+
+class _LegacyInsertDB:
+    def __init__(self):
+        self.attempts = []
+
+    def table(self, _name):
+        return _LegacyInsertQuery(self)
+
+
+class TestAdminSchemaFallbacks:
+    @pytest.mark.asyncio
+    async def test_missing_admin_tables_return_safe_defaults(self):
+        repo = AdminRepository(db=_MissingSchemaDB())
+        state = await repo.get_state()
+        assert state["status"] == "maintenance"
+        assert all(enabled is False for enabled in state["toggles"].values())
+        assert await repo.list_provider_metrics() == []
+        assert await repo.list_events() == []
+        assert await repo.list_discussion() == []
+        assert repo.is_degraded is True
+
+    @pytest.mark.asyncio
+    async def test_structured_insert_falls_back_to_legacy_columns(self):
+        db = _LegacyInsertDB()
+        repo = AdminRepository(db=db)
+        row = await repo.insert_event({
+            "severity": "warn",
+            "scope": "system",
+            "agent": "Sentinel",
+            "title": "Schema fallback",
+            "message": "Migration pending",
+            "status": "open",
+            "rule_id": "test.missing_column",
+            "fingerprint": "a" * 64,
+            "policy_version": 1,
+            "policy_mode": "observe",
+            "confidence": 1.0,
+            "evidence": [],
+        })
+        assert row["id"] == "legacy-event"
+        assert len(db.attempts) == 2
+        assert "rule_id" not in db.attempts[1]
+        assert db.attempts[1]["title"] == "Schema fallback"
+
+    def test_provider_metrics_failure_returns_json_defaults(self, admin_client, admin_fakes):
+        class MissingMetricsRepo(FakeAdminRepository):
+            async def list_provider_metrics(self):
+                raise _MissingSchemaError("Could not find table in schema cache")
+
+        admin_fakes["admin_repo"] = MissingMetricsRepo()
+        response = admin_client.get("/api/v1/admin/providers/usage")
+        assert response.status_code == 200
+        assert response.json()["providers"]
+        assert response.json()["degraded"] is True
+        assert response.json()["warning"]
+
+    def test_missing_sentinel_tables_return_valid_json(self, admin_client, admin_fakes):
+        class MissingSentinelRepo(FakeAdminRepository):
+            async def list_events(self, limit=100):
+                raise _MissingSchemaError("Could not find table in schema cache")
+
+            async def list_discussion(self, limit=100):
+                raise _MissingSchemaError("Could not find table in schema cache")
+
+        admin_fakes["admin_repo"] = MissingSentinelRepo()
+        events = admin_client.get("/api/v1/admin/sentinel/events")
+        snapshot = admin_client.get("/api/v1/admin/sentinel/snapshot")
+        assert events.status_code == 200
+        assert events.json() == []
+        assert snapshot.status_code == 200
+        assert snapshot.json()["events"] == []
+        assert snapshot.json()["discussion"] == []
+        assert snapshot.json()["degraded"] is True
+
+    def test_repo_fallback_is_visible_in_sentinel_snapshot(self, admin_client):
+        repo = AdminRepository(db=_MissingSchemaDB())
+        app.dependency_overrides[get_admin_repo] = lambda: repo
+        app.dependency_overrides[get_sentinel_service] = lambda: SimpleNamespace(
+            repo=repo, running=False, last_run_at=None
+        )
+
+        response = admin_client.get("/api/v1/admin/sentinel/snapshot")
+
+        assert response.status_code == 200
+        assert response.json()["events"] == []
+        assert response.json()["discussion"] == []
+        assert response.json()["degraded"] is True
+        assert response.json()["warning"]
+
+    def test_sentinel_run_failure_returns_json_degraded_result(self, admin_client):
+        class BrokenSentinelService:
+            async def run_cycle(self):
+                raise RuntimeError("Sentinel storage is unavailable")
+
+        app.dependency_overrides[get_sentinel_service] = lambda: BrokenSentinelService()
+        response = admin_client.post("/api/v1/admin/sentinel/run")
+        assert response.status_code == 200
+        assert response.json()["degraded"] is True
+        assert response.json()["events_added"] == 0

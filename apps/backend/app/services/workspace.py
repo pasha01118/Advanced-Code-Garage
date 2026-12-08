@@ -99,6 +99,12 @@ class WorkspaceService:
         return results[:40]
 
     async def metrics(self, owner_id: str) -> dict:
+        metric_repositories = (self.admin, getattr(self.ops, "repo", None))
+        for repo in metric_repositories:
+            reset_degraded = getattr(repo, "reset_degraded", None)
+            if callable(reset_degraded):
+                reset_degraded()
+
         projects = await self.projects.list_recent(owner_id, limit=500)
         by_status = Counter(str(project.get("status") or "queued") for project in projects)
         for status in ("queued", "analyzing", "delivered", "failed"):
@@ -128,6 +134,11 @@ class WorkspaceService:
         )
         counts = await self.notifications.counts(owner_id)
         state = await self.ops.get_state()
+        degraded = any(
+            bool(getattr(repo, "is_degraded", False))
+            for repo in metric_repositories
+            if repo is not None
+        )
         return {
             "projects_total": len(projects),
             "projects_by_status": dict(by_status),
@@ -140,4 +151,10 @@ class WorkspaceService:
             "logs_recent": len(logs),
             "sentinel_open": event_count,
             "app_status": str(state.get("status") or "running"),
+            "degraded": degraded,
+            "warning": (
+                "Some metrics sources are unavailable; affected counts may be incomplete."
+                if degraded
+                else None
+            ),
         }

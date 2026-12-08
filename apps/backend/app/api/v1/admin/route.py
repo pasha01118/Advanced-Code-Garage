@@ -1,3 +1,4 @@
+import logging
 import time
 from datetime import datetime, timezone
 from typing import Annotated
@@ -31,6 +32,7 @@ from app.services.ops_state import OpsStateService, require_service
 from app.services.sentinel import PROVIDER_SUGGESTIONS, SentinelService
 from app.services.sentinel_runtime import get_sentinel_service as shared_sentinel_service
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 AdminUser = Annotated[dict, Depends(require_admin)]
@@ -91,8 +93,23 @@ async def provider_usage(
     user: AdminUser,
     ops: OpsStateService = Depends(get_ops_service),
 ) -> ProviderUsageListOut:
-    rows = await ops.repo.list_provider_metrics()
-    lookup = {r["provider"]: r for r in rows}
+    repo = ops.repo
+    reset_degraded = getattr(repo, "reset_degraded", None)
+    if callable(reset_degraded):
+        reset_degraded()
+    degraded = False
+    try:
+        rows = await repo.list_provider_metrics() or []
+    except Exception as exc:
+        logger.warning("Provider metrics unavailable (%s)", type(exc).__name__)
+        rows = []
+        degraded = True
+    degraded = degraded or bool(getattr(repo, "is_degraded", False))
+    lookup = {
+        row["provider"]: row
+        for row in rows
+        if isinstance(row, dict) and row.get("provider")
+    }
     out = []
     for entry in list_catalog():
         row = lookup.get(entry["id"], {})
@@ -109,7 +126,11 @@ async def provider_usage(
                 suggestion=PROVIDER_SUGGESTIONS.get(status_value, ""),
             )
         )
-    return ProviderUsageListOut(providers=out)
+    return ProviderUsageListOut(
+        providers=out,
+        degraded=degraded,
+        warning=("Provider metrics are unavailable; showing untested defaults." if degraded else None),
+    )
 
 
 @router.get(
@@ -118,8 +139,12 @@ async def provider_usage(
     dependencies=[Depends(require_service("sentinel"))],
 )
 async def sentinel_events(user: AdminUser, repo: AdminRepository = Depends(get_admin_repo)) -> list[SentinelEventOut]:
-    events = await repo.list_events(limit=200)
-    return [SentinelEventOut(**e) for e in events]
+    try:
+        events = await repo.list_events(limit=200) or []
+    except Exception as exc:
+        logger.warning("Sentinel findings unavailable (%s)", type(exc).__name__)
+        events = []
+    return [SentinelEventOut(**event) for event in events if isinstance(event, dict)]
 
 
 @router.get(
@@ -128,8 +153,12 @@ async def sentinel_events(user: AdminUser, repo: AdminRepository = Depends(get_a
     dependencies=[Depends(require_service("sentinel"))],
 )
 async def sentinel_discussion(user: AdminUser, repo: AdminRepository = Depends(get_admin_repo)) -> list[SentinelDiscussionEntryOut]:
-    discussion = await repo.list_discussion(limit=200)
-    return [SentinelDiscussionEntryOut(**d) for d in discussion]
+    try:
+        discussion = await repo.list_discussion(limit=200) or []
+    except Exception as exc:
+        logger.warning("Sentinel discussion unavailable (%s)", type(exc).__name__)
+        discussion = []
+    return [SentinelDiscussionEntryOut(**entry) for entry in discussion if isinstance(entry, dict)]
 
 
 @router.get(
@@ -141,14 +170,36 @@ async def sentinel_snapshot(
     user: AdminUser,
     service: SentinelService = Depends(get_sentinel_service),
 ) -> SentinelSnapshotOut:
-    events = await service.repo.list_events(limit=100)
-    discussion = await service.repo.list_discussion(limit=100)
+    repo = service.repo
+    reset_degraded = getattr(repo, "reset_degraded", None)
+    if callable(reset_degraded):
+        reset_degraded()
+    degraded = False
+    try:
+        events = await repo.list_events(limit=100) or []
+    except Exception as exc:
+        logger.warning("Sentinel snapshot findings unavailable (%s)", type(exc).__name__)
+        events = []
+        degraded = True
+    try:
+        discussion = await repo.list_discussion(limit=100) or []
+    except Exception as exc:
+        logger.warning("Sentinel snapshot discussion unavailable (%s)", type(exc).__name__)
+        discussion = []
+        degraded = True
+    degraded = degraded or bool(getattr(repo, "is_degraded", False))
     return SentinelSnapshotOut(
-        running=service.running,
-        last_run_at=service.last_run_at,
+        running=bool(getattr(service, "running", False)),
+        last_run_at=getattr(service, "last_run_at", None),
         interval_seconds=get_settings().sentinel_interval_seconds,
-        events=[SentinelEventOut(**e) for e in events],
-        discussion=[SentinelDiscussionEntryOut(**d) for d in discussion],
+        events=[SentinelEventOut(**event) for event in events if isinstance(event, dict)],
+        discussion=[
+            SentinelDiscussionEntryOut(**entry)
+            for entry in discussion
+            if isinstance(entry, dict)
+        ],
+        degraded=degraded,
+        warning=("Sentinel storage is unavailable; showing an empty snapshot." if degraded else None),
     )
 
 
@@ -161,7 +212,17 @@ async def run_sentinel(
     user: AdminUser,
     service: SentinelService = Depends(get_sentinel_service),
 ) -> RunSentinelOut:
-    result = await service.run_cycle()
+    try:
+        result = await service.run_cycle()
+    except Exception as exc:
+        logger.warning("Sentinel run unavailable (%s)", type(exc).__name__)
+        return RunSentinelOut(
+            events_added=0,
+            discussion_added=0,
+            skipped=True,
+            degraded=True,
+            warning="Sentinel could not complete this cycle; results may be partial.",
+        )
     return RunSentinelOut(**result)
 
 

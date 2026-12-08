@@ -5521,6 +5521,22 @@
           "app_status": {
             "type": "string",
             "title": "App Status"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded",
+            "default": false
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "type": "object",
@@ -6080,6 +6096,22 @@
             },
             "type": "array",
             "title": "Providers"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded",
+            "default": false
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "type": "object",
@@ -6688,6 +6720,22 @@
             "type": "boolean",
             "title": "Skipped",
             "default": false
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded",
+            "default": false
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "type": "object",
@@ -7056,21 +7104,31 @@
             "title": "Id"
           },
           "created_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Created At"
           },
           "severity": {
             "type": "string",
-            "title": "Severity"
+            "title": "Severity",
+            "default": "info"
           },
           "scope": {
             "type": "string",
-            "title": "Scope"
+            "title": "Scope",
+            "default": "system"
           },
           "agent": {
             "type": "string",
-            "title": "Agent"
+            "title": "Agent",
+            "default": "Sentinel"
           },
           "title": {
             "type": "string",
@@ -7095,18 +7153,96 @@
             "type": "string",
             "title": "Auto Fix Report",
             "default": ""
+          },
+          "rule_id": {
+            "type": "string",
+            "title": "Rule Id",
+            "default": "legacy"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "default": 1.0
+          },
+          "policy_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Policy Version",
+            "default": 1
+          },
+          "policy_mode": {
+            "type": "string",
+            "enum": [
+              "observe",
+              "recommend",
+              "guarded_auto",
+              "manual"
+            ],
+            "title": "Policy Mode",
+            "default": "observe"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/SentinelEvidenceOut"
+            },
+            "type": "array",
+            "title": "Evidence"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "created_at",
-          "severity",
-          "scope",
-          "agent",
           "title"
         ],
         "title": "SentinelEventOut"
+      },
+      "SentinelEvidenceOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "attributes": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Attributes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "summary"
+        ],
+        "title": "SentinelEvidenceOut"
       },
       "SentinelSnapshotOut": {
         "properties": {
@@ -7143,6 +7279,22 @@
             },
             "type": "array",
             "title": "Discussion"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded",
+            "default": false
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "type": "object",

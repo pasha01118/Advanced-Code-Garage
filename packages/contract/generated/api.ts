@@ -1930,6 +1930,13 @@ export interface components {
             sentinel_open: number;
             /** App Status */
             app_status: string;
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** ModeUpdateRequest */
         ModeUpdateRequest: {
@@ -2123,6 +2130,13 @@ export interface components {
         ProviderUsageListOut: {
             /** Providers */
             providers: components["schemas"]["ProviderUsageOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** ProviderUsageOut */
         ProviderUsageOut: {
@@ -2414,6 +2428,13 @@ export interface components {
              * @default false
              */
             skipped: boolean;
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** SearchOut */
         SearchOut: {
@@ -2546,16 +2567,22 @@ export interface components {
         SentinelEventOut: {
             /** Id */
             id: string;
+            /** Created At */
+            created_at?: string | null;
             /**
-             * Created At
-             * Format: date-time
+             * Severity
+             * @default info
              */
-            created_at: string;
-            /** Severity */
             severity: string;
-            /** Scope */
+            /**
+             * Scope
+             * @default system
+             */
             scope: string;
-            /** Agent */
+            /**
+             * Agent
+             * @default Sentinel
+             */
             agent: string;
             /** Title */
             title: string;
@@ -2579,6 +2606,44 @@ export interface components {
              * @default
              */
             auto_fix_report: string;
+            /**
+             * Rule Id
+             * @default legacy
+             */
+            rule_id: string;
+            /** Fingerprint */
+            fingerprint?: string | null;
+            /**
+             * Confidence
+             * @default 1
+             */
+            confidence: number;
+            /**
+             * Policy Version
+             * @default 1
+             */
+            policy_version: number;
+            /**
+             * Policy Mode
+             * @default observe
+             * @enum {string}
+             */
+            policy_mode: "observe" | "recommend" | "guarded_auto" | "manual";
+            /** Evidence */
+            evidence?: components["schemas"]["SentinelEvidenceOut"][];
+        };
+        /** SentinelEvidenceOut */
+        SentinelEvidenceOut: {
+            /** Source */
+            source: string;
+            /** Summary */
+            summary: string;
+            /** Observed At */
+            observed_at?: string | null;
+            /** Attributes */
+            attributes?: {
+                [key: string]: unknown;
+            };
         };
         /** SentinelSnapshotOut */
         SentinelSnapshotOut: {
@@ -2592,6 +2657,13 @@ export interface components {
             events: components["schemas"]["SentinelEventOut"][];
             /** Discussion */
             discussion: components["schemas"]["SentinelDiscussionEntryOut"][];
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+            /** Warning */
+            warning?: string | null;
         };
         /** SessionCreateRequest */
         SessionCreateRequest: {

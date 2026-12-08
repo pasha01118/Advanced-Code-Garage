@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import Enum
+from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -39,19 +40,34 @@ class ProviderUsageOut(BaseModel):
 
 class ProviderUsageListOut(BaseModel):
     providers: list[ProviderUsageOut]
+    degraded: bool = False
+    warning: str | None = None
+
+
+class SentinelEvidenceOut(BaseModel):
+    source: str
+    summary: str
+    observed_at: datetime | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
 
 
 class SentinelEventOut(BaseModel):
     id: str
-    created_at: datetime
-    severity: str
-    scope: str
-    agent: str
+    created_at: datetime | None = None
+    severity: str = "info"
+    scope: str = "system"
+    agent: str = "Sentinel"
     title: str
     message: str = ""
     status: str = "open"
     suggested_fix: str = ""
     auto_fix_report: str = ""
+    rule_id: str = "legacy"
+    fingerprint: str | None = None
+    confidence: float = Field(default=1.0, ge=0, le=1)
+    policy_version: int = Field(default=1, ge=1)
+    policy_mode: Literal["observe", "recommend", "guarded_auto", "manual"] = "observe"
+    evidence: list[SentinelEvidenceOut] = Field(default_factory=list)
 
 
 class SentinelDiscussionEntryOut(BaseModel):
@@ -67,6 +83,8 @@ class SentinelSnapshotOut(BaseModel):
     interval_seconds: int
     events: list[SentinelEventOut]
     discussion: list[SentinelDiscussionEntryOut]
+    degraded: bool = False
+    warning: str | None = None
 
 
 class UserRowOut(BaseModel):
@@ -108,6 +126,8 @@ class RunSentinelOut(BaseModel):
     events_added: int
     discussion_added: int
     skipped: bool = False
+    degraded: bool = False
+    warning: str | None = None
 
 
 class SentinelEventListOut(BaseModel):
