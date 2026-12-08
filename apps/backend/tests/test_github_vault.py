@@ -1,11 +1,16 @@
+import base64
 import hashlib
 import hmac
 import json
+import time
 import uuid
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import HTTPException
+from jose import jwt
 
+import app.core.auth as auth
 from app.api.v1.github.route import get_github_app_service
 from app.api.v1.secrets.route import get_vault_service
 from app.core.config import get_settings
@@ -13,6 +18,11 @@ from app.core.vault import decrypt_value, encrypt_value, fingerprint
 from app.main import app
 from app.services.github_app import GitHubAppService
 from app.services.vault import VaultService
+
+
+def _b64url(value: int) -> str:
+    size = (value.bit_length() + 7) // 8
+    return base64.urlsafe_b64encode(value.to_bytes(size, "big")).rstrip(b"=").decode()
 
 
 class FakeGitHubRepo:
@@ -293,3 +303,74 @@ def test_secret_save_lists_audits_and_revokes(client, monkeypatch):
     revoked = client.delete(f"/api/v1/secrets/{secret_id}")
     assert revoked.status_code == 200
     assert revoked.json()["revoked"] is True
+
+
+def test_secret_routes_accept_bearer_and_encrypt_submitted_github_pat(bare_client, monkeypatch):
+    signing_key = ec.generate_private_key(ec.SECP256R1())
+    public_numbers = signing_key.public_key().public_numbers()
+    jwks = {
+        "keys": [
+            {
+                "kid": "secret-route-test",
+                "kty": "EC",
+                "crv": "P-256",
+                "x": _b64url(public_numbers.x),
+                "y": _b64url(public_numbers.y),
+                "alg": "ES256",
+                "use": "sig",
+            }
+        ]
+    }
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "iss": "https://acg-test.supabase.co/auth/v1",
+            "sub": "pat-owner",
+            "role": "authenticated",
+            "aud": "authenticated",
+            "iat": now,
+            "exp": now + 3600,
+        },
+        signing_key,
+        algorithm="ES256",
+        headers={"kid": "secret-route-test"},
+    )
+
+    monkeypatch.setattr(
+        auth,
+        "get_settings",
+        lambda: type("Settings", (), {"supabase_url": "https://acg-test.supabase.co"})(),
+    )
+
+    async def get_jwks(*, force=False):
+        return jwks
+
+    monkeypatch.setattr(auth, "_get_jwks", get_jwks)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "user_key_encryption_key", "d" * 32)
+    monkeypatch.setattr(settings, "vault_previous_keks", "")
+    monkeypatch.setattr(settings, "vault_kek_version", "v1")
+    repo = FakeVaultRepo()
+    app.dependency_overrides[get_vault_service] = lambda: VaultService(repo=repo)
+    headers = {"Authorization": f"Bearer {token}"}
+    pat = "ghp_test_token_never_use_this_value"
+
+    created = bare_client.post(
+        "/api/v1/secrets/",
+        headers=headers,
+        json={
+            "name": "GITHUB_PAT",
+            "value": pat,
+            "scope": "repository",
+            "repository_id": "repo-1",
+        },
+    )
+    assert created.status_code == 200, created.text
+    assert "value" not in created.json()
+    assert pat not in created.text
+    assert decrypt_value(repo.versions[0]["ciphertext"]) == pat
+
+    listed = bare_client.get("/api/v1/secrets/", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert [secret["name"] for secret in listed.json()["secrets"]] == ["GITHUB_PAT"]
+    assert pat not in listed.text

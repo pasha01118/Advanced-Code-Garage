@@ -11,6 +11,7 @@ from postgrest.exceptions import APIError as PostgrestAPIError
 
 from app.core.config import get_settings
 from app.core.supabase import SupabaseConfigurationError
+from app.core.storage_diagnostics import storage_failure_reason
 from app.services.github_app import GitHubNotConfigured
 from app.services.ops_state import require_service
 from app.services.project import cancel_pipeline_tasks
@@ -67,8 +68,11 @@ app = FastAPI(
 @app.exception_handler(PostgrestAPIError)
 async def postgrest_error_handler(request: Request, exc: PostgrestAPIError) -> JSONResponse:
     """Keep PostgREST failures typed and safe instead of leaking SQL/schema data."""
-    code = getattr(exc, "code", None) or "unknown"
-    logger.warning("PostgREST request unavailable on %s (%s)", request.url.path, code)
+    logger.warning(
+        "Supabase storage unavailable on %s (root_cause=%s)",
+        request.url.path,
+        storage_failure_reason(exc),
+    )
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={
@@ -84,7 +88,11 @@ async def postgrest_error_handler(request: Request, exc: PostgrestAPIError) -> J
 async def supabase_configuration_error_handler(
     request: Request, exc: SupabaseConfigurationError
 ) -> JSONResponse:
-    logger.error("Supabase is not configured for %s", request.url.path)
+    logger.error(
+        "Supabase storage unavailable on %s (root_cause=%s)",
+        request.url.path,
+        storage_failure_reason(exc),
+    )
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={
@@ -132,7 +140,11 @@ async def upstream_status_error_handler(
 @app.exception_handler(httpx.RequestError)
 async def upstream_request_error_handler(request: Request, exc: httpx.RequestError) -> JSONResponse:
     # Do not log the exception string: upstream URLs can contain API keys.
-    logger.warning("Upstream request failed on %s (%s)", request.url.path, type(exc).__name__)
+    logger.warning(
+        "Upstream request failed on %s (root_cause=%s)",
+        request.url.path,
+        storage_failure_reason(exc),
+    )
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={

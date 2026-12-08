@@ -67,7 +67,7 @@ async def stream_logs(request: Request, user: AuthenticatedUser) -> StreamingRes
         log_stream(user.get("sub"), token),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-store, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
