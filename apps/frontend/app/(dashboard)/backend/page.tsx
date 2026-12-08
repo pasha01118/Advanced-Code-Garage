@@ -259,6 +259,16 @@ export default function BackendPage() {
           ))}
         </div>
       )}
+      {(metrics?.degraded || sentinel?.degraded) && (
+        <div className="space-y-1 rounded-lg border border-amber-800/60 bg-amber-950/30 px-4 py-3 text-sm text-amber-300">
+          {metrics?.degraded && (
+            <div>{`Metrics: ${metrics.warning || "showing safe defaults"}`}</div>
+          )}
+          {sentinel?.degraded && (
+            <div>{`Sentinel: ${sentinel.warning || "showing an empty snapshot"}`}</div>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map((stat) => {

@@ -174,3 +174,5 @@ class MetricsOverviewOut(BaseModel):
     logs_recent: int
     sentinel_open: int
     app_status: str
+    degraded: bool = False
+    warning: str | None = None

@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -18,6 +19,7 @@ from app.services.ops_state import require_service
 from app.services.project import ProjectService
 from app.services.workspace import WorkspaceService
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 AuthenticatedUser = Annotated[dict, Depends(require_authenticated)]
@@ -53,7 +55,33 @@ async def workspace_metrics(
     user: AuthenticatedUser,
     service: WorkspaceService = Depends(get_workspace_service),
 ) -> MetricsOverviewOut:
-    return MetricsOverviewOut(**await service.metrics(str(user.get("sub"))))
+    try:
+        return MetricsOverviewOut(**await service.metrics(str(user.get("sub"))))
+    except Exception as exc:
+        # This read-only diagnostics endpoint should remain renderable when an
+        # optional Supabase table/provider subsystem is unavailable. Keep the
+        # degraded state explicit and do not leak upstream exception details.
+        logger.warning("Workspace metrics degraded (%s)", type(exc).__name__)
+        return MetricsOverviewOut(
+            projects_total=0,
+            projects_by_status={
+                "queued": 0,
+                "analyzing": 0,
+                "delivered": 0,
+                "failed": 0,
+            },
+            projects_recent=[],
+            active_agents=0,
+            system_mode="unavailable",
+            providers_active=0,
+            providers_configured=0,
+            notifications_unread=0,
+            logs_recent=0,
+            sentinel_open=0,
+            app_status="unavailable",
+            degraded=True,
+            warning="Metrics storage is unavailable; showing safe defaults.",
+        )
 
 
 @router.get("/audit", response_model=AuditListOut)
