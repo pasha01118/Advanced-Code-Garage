@@ -2,6 +2,8 @@
 
 *Note: This roadmap is structured by logical dependency and feature completion. No time, day, date, or week markers are assigned.*
 
+> For the proposed, zero-additional-budget expansion of the current product, see [Sentinel + Product Evolution Roadmap](Sentinel_Zero_Budget_Roadmap.md). It contains a 120-item testable backlog, existing-capability baseline, autonomy safety boundaries, performance/security gates and phased delivery order. Those items are planned—not implemented—until verified in code and tests.
+
 ## Phase 1: Core Infrastructure & Foundation
 - [x] Initialize repository structure (pnpm monorepo: FastAPI backend, Next.js frontend, packages/contract).
 - [x] Configure Supabase (PostgreSQL, RLS) — NOTE: pgvector embeddings not yet provisioned.
