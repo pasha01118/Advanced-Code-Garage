@@ -40,7 +40,7 @@ def test_unhandled_exception_returns_sanitized_json(client):
     assert "secret-value" not in response.text
 
 
-def test_postgrest_failure_is_a_degraded_service_response(client):
+def test_postgrest_failure_is_a_degraded_service_response(client, caplog):
     app.dependency_overrides[get_preferences_service] = lambda: _PostgrestFailure()
 
     response = TestClient(app, raise_server_exceptions=False).get("/api/v1/preferences/")
@@ -52,6 +52,8 @@ def test_postgrest_failure_is_a_degraded_service_response(client):
         "degraded": True,
     }
     assert "private schema" not in response.text
+    assert "root_cause=missing_table" in caplog.text
+    assert "private schema details" not in caplog.text
 
 
 @pytest.mark.asyncio

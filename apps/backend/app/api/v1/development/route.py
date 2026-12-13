@@ -185,7 +185,7 @@ async def stream_session(
         _session_stream(str(session["id"]), user["sub"], token),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-store, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },

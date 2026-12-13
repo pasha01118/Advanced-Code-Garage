@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.api.v1.projects.route import get_project_service
 from app.core.auth import _is_admin, require_authenticated
 from app.core.degradation import safe_read
+from app.core.storage_diagnostics import storage_failure_reason
 from app.schemas.advanced import (
     AuditListOut,
     BulkProjectRequest,
@@ -62,7 +63,10 @@ async def workspace_metrics(
         # This read-only diagnostics endpoint should remain renderable when an
         # optional Supabase table/provider subsystem is unavailable. Keep the
         # degraded state explicit and do not leak upstream exception details.
-        logger.warning("Workspace metrics degraded (%s)", type(exc).__name__)
+        logger.warning(
+            "Workspace metrics degraded (root_cause=%s)",
+            storage_failure_reason(exc),
+        )
         return MetricsOverviewOut(
             projects_total=0,
             projects_by_status={

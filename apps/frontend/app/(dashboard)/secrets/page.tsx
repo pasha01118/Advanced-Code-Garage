@@ -20,6 +20,7 @@ import { useAuthSession } from "@/lib/use-auth-session";
 import type {
   RepositoryOut,
   SecretAuditOut,
+  SecretCreateRequest,
   SecretOut,
   SecretScope,
 } from "@/lib/types";
@@ -80,14 +81,15 @@ export default function SecretsPage() {
     setError(null);
     setNotice(null);
     try {
-      await saveSecret({
+      const payload: SecretCreateRequest = {
         name: form.name.trim(),
         value: form.value,
         scope: form.scope,
         repository_id: form.scope === "user" ? undefined : form.repository_id || undefined,
         environment: form.scope === "environment" ? form.environment.trim() : undefined,
         description: form.description.trim(),
-      });
+      };
+      await saveSecret(payload);
       setForm((current) => ({ ...current, name: "", value: "", description: "" }));
       setNotice("Secret stored securely. Its value cannot be read back from the UI.");
       await load();
@@ -182,23 +184,36 @@ export default function SecretsPage() {
           <form onSubmit={save} className="space-y-3">
             <input
               value={form.name}
-              onChange={(event) => setForm({ ...form, name: event.target.value })}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, name: event.target.value }))
+              }
               placeholder="NAME_like_this"
               required
               pattern="[A-Za-z0-9_]+"
               className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-200 focus:border-blue-700 focus:outline-none"
             />
+            <label htmlFor="secret-value" className="block text-xs text-slate-400">
+              Secret Value
+            </label>
             <input
+              id="secret-value"
+              name="value"
               type="password"
+              autoComplete="new-password"
+              aria-label="Secret Value"
               value={form.value}
-              onChange={(event) => setForm({ ...form, value: event.target.value })}
-              placeholder="Secret value"
+              onChange={(event) =>
+                setForm((current) => ({ ...current, value: event.target.value }))
+              }
+              placeholder="Paste a GitHub PAT or other secret"
               required
               className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-blue-700 focus:outline-none"
             />
             <select
               value={form.scope}
-              onChange={(event) => setForm({ ...form, scope: event.target.value as SecretScope })}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, scope: event.target.value as SecretScope }))
+              }
               className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-blue-700 focus:outline-none"
             >
               {SCOPES.map((scope) => (
@@ -210,7 +225,9 @@ export default function SecretsPage() {
             {form.scope !== "user" && (
               <select
                 value={form.repository_id}
-                onChange={(event) => setForm({ ...form, repository_id: event.target.value })}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, repository_id: event.target.value }))
+                }
                 required
                 className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-blue-700 focus:outline-none"
               >
@@ -225,7 +242,9 @@ export default function SecretsPage() {
             {form.scope === "environment" && (
               <input
                 value={form.environment}
-                onChange={(event) => setForm({ ...form, environment: event.target.value })}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, environment: event.target.value }))
+                }
                 placeholder="production"
                 required
                 className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-blue-700 focus:outline-none"
@@ -233,7 +252,9 @@ export default function SecretsPage() {
             )}
             <input
               value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, description: event.target.value }))
+              }
               placeholder="Description (optional)"
               className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-blue-700 focus:outline-none"
             />

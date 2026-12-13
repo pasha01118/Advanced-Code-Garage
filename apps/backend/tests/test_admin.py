@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+import app.core.supabase as supabase
 from app.api.v1.admin.route import (
     _still_admin,
     get_admin_repo,
@@ -346,7 +347,7 @@ class _LegacyInsertDB:
 
 class TestAdminSchemaFallbacks:
     @pytest.mark.asyncio
-    async def test_missing_admin_tables_return_safe_defaults(self):
+    async def test_missing_admin_tables_return_safe_defaults(self, caplog):
         repo = AdminRepository(db=_MissingSchemaDB())
         state = await repo.get_state()
         assert state["status"] == "maintenance"
@@ -357,6 +358,7 @@ class TestAdminSchemaFallbacks:
         assert await repo.list_events() == []
         assert await repo.list_discussion() == []
         assert repo.is_degraded is True
+        assert "root_cause=missing_table" in caplog.text
 
     @pytest.mark.asyncio
     async def test_structured_insert_falls_back_to_legacy_columns(self):
@@ -380,6 +382,37 @@ class TestAdminSchemaFallbacks:
         assert len(db.attempts) == 2
         assert "rule_id" not in db.attempts[1]
         assert db.attempts[1]["title"] == "Schema fallback"
+
+    def test_ops_endpoint_logs_sanitized_fail_closed_cause(self, admin_client, caplog):
+        repo = AdminRepository(db=_MissingSchemaDB())
+        app.dependency_overrides[get_ops_service] = lambda: OpsStateService(repo=repo)
+
+        response = admin_client.get("/api/v1/admin/state")
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "maintenance"
+        assert response.json()["degraded"] is True
+        assert "root_cause=missing_table" in caplog.text
+        assert "Could not find table in schema cache" not in caplog.text
+
+    def test_ops_endpoint_logs_missing_supabase_env_var(self, admin_client, caplog, monkeypatch):
+        settings = SimpleNamespace(
+            supabase_url="",
+            supabase_service_role_key="",
+            supabase_anon_key="",
+        )
+        monkeypatch.setattr(supabase, "_supabase", None)
+        monkeypatch.setattr(supabase, "get_settings", lambda: settings)
+        app.dependency_overrides[get_ops_service] = lambda: OpsStateService(
+            repo=AdminRepository()
+        )
+
+        response = admin_client.get("/api/v1/admin/state")
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "maintenance"
+        assert "root_cause=missing_supabase_url" in caplog.text
+        assert "SUPABASE_URL must be set" not in caplog.text
 
     def test_provider_metrics_failure_returns_json_defaults(self, admin_client, admin_fakes):
         class MissingMetricsRepo(FakeAdminRepository):

@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from app.core.auth import _is_admin, require_admin, require_authenticated, require_user
 from app.core.config import get_settings
+from app.core.storage_diagnostics import storage_failure_reason
 from app.repositories.admin_repo import AdminRepository
 from app.schemas.admin import (
     AppStateOut,
@@ -101,7 +102,10 @@ async def provider_usage(
     try:
         rows = await repo.list_provider_metrics() or []
     except Exception as exc:
-        logger.warning("Provider metrics unavailable (%s)", type(exc).__name__)
+        logger.warning(
+            "Provider metrics unavailable (root_cause=%s)",
+            storage_failure_reason(exc),
+        )
         rows = []
         degraded = True
     degraded = degraded or bool(getattr(repo, "is_degraded", False))
@@ -142,7 +146,10 @@ async def sentinel_events(user: AdminUser, repo: AdminRepository = Depends(get_a
     try:
         events = await repo.list_events(limit=200) or []
     except Exception as exc:
-        logger.warning("Sentinel findings unavailable (%s)", type(exc).__name__)
+        logger.warning(
+            "Sentinel findings unavailable (root_cause=%s)",
+            storage_failure_reason(exc),
+        )
         events = []
     return [SentinelEventOut(**event) for event in events if isinstance(event, dict)]
 
@@ -156,7 +163,10 @@ async def sentinel_discussion(user: AdminUser, repo: AdminRepository = Depends(g
     try:
         discussion = await repo.list_discussion(limit=200) or []
     except Exception as exc:
-        logger.warning("Sentinel discussion unavailable (%s)", type(exc).__name__)
+        logger.warning(
+            "Sentinel discussion unavailable (root_cause=%s)",
+            storage_failure_reason(exc),
+        )
         discussion = []
     return [SentinelDiscussionEntryOut(**entry) for entry in discussion if isinstance(entry, dict)]
 
@@ -178,13 +188,19 @@ async def sentinel_snapshot(
     try:
         events = await repo.list_events(limit=100) or []
     except Exception as exc:
-        logger.warning("Sentinel snapshot findings unavailable (%s)", type(exc).__name__)
+        logger.warning(
+            "Sentinel snapshot findings unavailable (root_cause=%s)",
+            storage_failure_reason(exc),
+        )
         events = []
         degraded = True
     try:
         discussion = await repo.list_discussion(limit=100) or []
     except Exception as exc:
-        logger.warning("Sentinel snapshot discussion unavailable (%s)", type(exc).__name__)
+        logger.warning(
+            "Sentinel snapshot discussion unavailable (root_cause=%s)",
+            storage_failure_reason(exc),
+        )
         discussion = []
         degraded = True
     degraded = degraded or bool(getattr(repo, "is_degraded", False))
@@ -215,7 +231,10 @@ async def run_sentinel(
     try:
         result = await service.run_cycle()
     except Exception as exc:
-        logger.warning("Sentinel run unavailable (%s)", type(exc).__name__)
+        logger.warning(
+            "Sentinel run unavailable (root_cause=%s)",
+            storage_failure_reason(exc),
+        )
         return RunSentinelOut(
             events_added=0,
             discussion_added=0,
@@ -313,7 +332,11 @@ async def sentinel_stream(
     return StreamingResponse(
         _sentinel_stream(service, token, user, users, ops),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-store, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

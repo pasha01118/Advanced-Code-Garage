@@ -64,6 +64,7 @@ function levelClass(level: string): string {
 export default function LiveTerminal({ showTools = false }: { showTools?: boolean }) {
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [status, setStatus] = useState<StreamStatus>("connecting");
+  const [streamRetry, setStreamRetry] = useState(0);
   const [paused, setPaused] = useState(false);
   const [sticky, setSticky] = useState(true);
   const [tab, setTab] = useState<"live" | "history">("live");
@@ -99,7 +100,7 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
         if (isLogEntry(entry)) appendLog(entry);
       },
     });
-  }, []);
+  }, [streamRetry]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -219,7 +220,7 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
     : logs;
 
   const statusLabel =
-    status === "connected" ? "Streaming" : status === "connecting" ? "Connecting..." : "Disconnected · retrying";
+    status === "connected" ? "Streaming" : status === "connecting" ? "Connecting..." : "Disconnected";
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
@@ -246,6 +247,19 @@ export default function LiveTerminal({ showTools = false }: { showTools?: boolea
           >
             {statusLabel}
           </span>
+          {status === "disconnected" && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatus("connecting");
+                setStreamRetry((attempt) => attempt + 1);
+              }}
+              aria-label="Reconnect live log stream"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:border-blue-700 hover:text-blue-300"
+            >
+              <RefreshCw className="h-3 w-3" /> Reconnect
+            </button>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {showTools && (

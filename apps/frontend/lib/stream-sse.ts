@@ -1,6 +1,7 @@
 "use client";
 
 import { AuthSessionError, authHeaders, isRefreshableAuthFailure } from "./api";
+import { supabase } from "./supabaseClient";
 
 export interface SSEHandlers {
   onMessage: (data: string) => void;
@@ -42,6 +43,7 @@ async function canRefreshUnauthorizedResponse(response: Response): Promise<boole
  */
 export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
   let stopped = false;
+  let authBlocked = false;
   let disconnected = false;
   let retryMs = INITIAL_RETRY_MS;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -64,7 +66,7 @@ export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
   };
 
   const connect = async () => {
-    if (stopped) return;
+    if (stopped || authBlocked) return;
     const current = new AbortController();
     controller = current;
 
@@ -78,6 +80,7 @@ export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
             Accept: "text/event-stream",
           },
           signal: current.signal,
+          credentials: "same-origin",
           cache: "no-store",
         });
       };
@@ -88,8 +91,10 @@ export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
         if (!res) return;
       }
       if (res.status === 401 || res.status === 403) {
-        // Retrying with a rejected session would loop forever.
-        stopped = true;
+        // Pause rather than repeatedly hitting an endpoint with rejected auth.
+        // A later sign-in/token refresh event will safely start a fresh stream.
+        authBlocked = true;
+        await res.body?.cancel().catch(() => undefined);
         markDisconnected();
         return;
       }
@@ -120,20 +125,50 @@ export function subscribeSSE(url: string, handlers: SSEHandlers): () => void {
       // A missing/unreadable session is not a transient stream outage; avoid
       // reconnecting forever without an Authorization header.
       if (error instanceof AuthSessionError) {
-        stopped = true;
+        authBlocked = true;
         markDisconnected();
         return;
       }
       // Aborts are expected on unsubscribe; everything else retries.
     }
-    if (!stopped) scheduleReconnect();
+    if (!stopped && !authBlocked) scheduleReconnect();
   };
+
+  const authListener = supabase?.auth.onAuthStateChange((event, currentSession) => {
+    if (stopped) return;
+    if (event === "SIGNED_OUT") {
+      authBlocked = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
+      controller?.abort();
+      markDisconnected();
+      return;
+    }
+
+    if (
+      authBlocked &&
+      currentSession &&
+      (event === "INITIAL_SESSION" ||
+        event === "SIGNED_IN" ||
+        event === "TOKEN_REFRESHED" ||
+        event === "USER_UPDATED")
+    ) {
+      authBlocked = false;
+      retryMs = INITIAL_RETRY_MS;
+      // Supabase invokes listeners while holding an auth lock. Defer getSession
+      // until the callback has returned before reconnecting the fetch stream.
+      setTimeout(() => void connect(), 0);
+    }
+  });
 
   void connect();
 
   return () => {
     stopped = true;
     if (retryTimer) clearTimeout(retryTimer);
+    authListener?.data.subscription.unsubscribe();
     controller?.abort();
     markDisconnected();
   };
