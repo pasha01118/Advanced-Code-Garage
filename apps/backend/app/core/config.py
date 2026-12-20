@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     )
     supabase_service_role_key: str = ""
 
+    # Neon Postgres. Empty until the Postgres repository layer replaces the
+    # Supabase client. Values are populated locally by `neon env pull`.
+    database_url: str = ""
+    database_url_unpooled: str = ""
+
     secret_key: str = "change-me"
     # Optional dedicated key for encrypting user AI-provider API keys.
     # Falls back to SECRET_KEY when unset.
