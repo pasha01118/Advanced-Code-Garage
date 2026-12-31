@@ -16,11 +16,30 @@ jobs:
         shell: bash
         run: |
           URL="https://agc-backend-ix19.onrender.com/health"
+          headers=$(mktemp)
+          trap 'rm -f "$headers"' EXIT
           for attempt in 1 2 3 4; do
-            RESPONSE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "$URL" || echo "CURL_FAILED")
+            : > "$headers"
+            if ! RESPONSE=$(curl -sS -o /dev/null -D "$headers" -w "%{http_code}" --max-time 30 "$URL"); then
+              RESPONSE="CURL_FAILED"
+            fi
             echo "Attempt $attempt -> HTTP $RESPONSE"
             if [ "$RESPONSE" = "200" ]; then
               exit 0
+            fi
+            # A rate-limited service must not receive three more rapid retries.
+            # Preserve a real failure and do not add requests in this run.
+            if [ "$RESPONSE" = "429" ]; then
+              retry_after=$(awk 'tolower($1) == "retry-after:" {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); value=$0} END {print value}' "$headers")
+              if [[ "$retry_after" =~ ^[0-9]{1,9}$ ]]; then
+                echo "Retry-After: ${retry_after}s"
+              elif [ -n "$retry_after" ]; then
+                echo "Retry-After present (non-numeric); inspect provider logs for the cooldown."
+              else
+                echo "No Retry-After header supplied."
+              fi
+              echo '::error::Backend health request was rate-limited (HTTP 429); stopping retries. Check Render service limits and logs.'
+              exit 1
             fi
             if [ "$attempt" -eq 4 ]; then
               echo "Error: backend did not respond 200 after 4 attempts"
